@@ -87,7 +87,7 @@ jobs:
           key: ${{ secrets.SERVER2_SSH_KEY }}
           script: |
             set -e
-            cd ~/chatapp-s2
+            cd ~/chatapp
             export DOCKERHUB_USERNAME="${{ secrets.DOCKERHUB_USERNAME }}"
             echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
             docker compose -f docker-compose.server2.prod.yml pull backend
