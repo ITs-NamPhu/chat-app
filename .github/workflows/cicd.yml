@@ -30,7 +30,7 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/chatapp-backend:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/chatapp-backend:${{ github.sha }}
-      
+
       - name: Validate VITE_API_URL
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
@@ -51,7 +51,7 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/chatapp-frontend:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/chatapp-frontend:${{ github.sha }}
-  
+
   deploy-server-1:
     needs: build-and-push
     runs-on: ubuntu-latest
@@ -65,10 +65,12 @@ jobs:
           script: |
             set -e
             cd ~/chatapp
-            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
-            docker compose -f docker-compose.server1.prod.yml up -d nginx-lb redis
-            docker compose -f docker-compose.server1.prod.yml pull backend frontend
+            export DOCKERHUB_USERNAME="${{ secrets.DOCKERHUB_USERNAME }}"
+            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+            docker compose -f docker-compose.server1.prod.yml pull
+            docker compose -f docker-compose.server1.prod.yml up -d redis
             docker compose -f docker-compose.server1.prod.yml up -d --no-deps backend frontend
+            docker compose -f docker-compose.server1.prod.yml up -d --no-deps nginx-lb
             docker compose -f docker-compose.server1.prod.yml exec -T nginx-lb nginx -t
             docker compose -f docker-compose.server1.prod.yml exec -T nginx-lb nginx -s reload
             docker image prune -f
@@ -86,7 +88,8 @@ jobs:
           script: |
             set -e
             cd ~/chatapp-s2
-            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+            export DOCKERHUB_USERNAME="${{ secrets.DOCKERHUB_USERNAME }}"
+            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
             docker compose -f docker-compose.server2.prod.yml pull backend
             docker compose -f docker-compose.server2.prod.yml up -d --no-deps backend
             docker image prune -f
