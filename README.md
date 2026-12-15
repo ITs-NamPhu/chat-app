@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # 💬 ChatApplication
 
 ## 📖 Description
@@ -327,3 +328,6 @@ k6 run ChatApp_BE/loadtest/k6-chat-api.js
 - `Practiec_readme.md` is kept as a reference template used to shape this README.
 - Local file storage is used by default; S3 support can be integrated later (the codebase already includes S3-related configuration/dependency).
 - A production deployment design/spec is documented in `docs/superpowers/specs/2026-12-14-deploy-prep-design.md`.
+=======
+# chat-app
+>>>>>>> 150b7d6ce4f14ce78a613a1fc1b8d831266646db
