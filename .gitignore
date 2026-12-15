@@ -1,0 +1,46 @@
+﻿# server secrets / env
+backend.env
+**/backend.env
+*.env.production
+*.env.production.local
+**/appsettings.Production.json
+**/appsettings.*.local.json
+.env.local
+**/.env.local
+.env
+**/.env
+compose.env
+**/compose.env
+
+# build outputs
+bin/
+**/bin/
+obj/
+**/obj/
+dist/
+**/dist/
+node_modules/
+**/node_modules/
+
+# local agent tooling / session state
+.claude/
+.superpowers/
+docs/
+
+# editor / OS files
+.vs/
+.vscode/
+.idea/
+*.csproj.user
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sw?
+Thumbs.db
+
+# logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*

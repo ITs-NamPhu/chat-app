@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
+**/*.suo
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+ChatApp.Tests/

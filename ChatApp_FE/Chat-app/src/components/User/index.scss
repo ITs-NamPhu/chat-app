@@ -1,0 +1,25 @@
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Segoe UI, Roboto, Arial, sans-serif;
+    background: #e9ebee;
+    color: #081c36;
+    overflow: hidden;
+}
+
+.app-shell {
+    height: 100vh;
+    display: flex;
+    overflow: hidden;
+
+    .app-outlet {
+        flex: 1;
+        display: flex;
+        min-width: 0;
+        height: 100%;
+    }
+}

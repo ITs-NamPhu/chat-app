@@ -1,0 +1,95 @@
+﻿using Amazon.S3;
+using Amazon.S3.Model;
+using ChatApp.Application.InterfacesCommon;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
+
+namespace ChatApp.Infrastructure.Storeage
+{
+    public class S3StorageService : IFileStorageService
+    {
+        private readonly IAmazonS3 _s3Client;
+        private readonly AwsS3Options _options;
+
+        public S3StorageService(IAmazonS3 s3Client, IOptions<AwsS3Options> options)
+        {
+            _s3Client = s3Client;
+            _options = options.Value;
+        }
+
+        public async Task<string> SaveAvatarAsync(IFormFile file, CancellationToken ct = default)
+        {
+            var extension = Path.GetExtension(file.FileName);
+            var key = $"avatars/{Guid.NewGuid():N}{extension}";
+
+            await using var stream = file.OpenReadStream();
+            await UploadAsync(key, stream, string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType, ct);
+
+            return key;
+        }
+
+        public async Task UploadAsync(string key, Stream content, string contentType, CancellationToken ct = default)
+        {
+            var request = new PutObjectRequest
+            {
+                BucketName = _options.BucketName,
+                Key = key,
+                InputStream = content,
+                ContentType = contentType
+            };
+
+            await _s3Client.PutObjectAsync(request, ct);
+        }
+
+
+        // (get file) không có time
+        public async Task<(Stream Content, string ContentType)> DownloadAsync(string key, CancellationToken ct = default)
+        {
+            try
+            {
+                var response = await _s3Client.GetObjectAsync(new GetObjectRequest
+                {
+                    BucketName = _options.BucketName,
+                    Key = key
+                }, ct);
+
+                return (response.ResponseStream, response.Headers.ContentType ?? "application/octet-stream");
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound || string.Equals(ex.ErrorCode, "NoSuchKey", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new FileNotFoundException("File not found.", key, ex);
+            }
+        }
+
+        // Presigned URL cho client tải file (GET) có thời hạn
+        public string CreateDownloadPresignedUrl(string key, TimeSpan expiresIn)
+        {
+            var request = new GetPreSignedUrlRequest
+            {
+                BucketName = _options.BucketName,
+                Key = key,
+                Expires = DateTime.UtcNow.Add(expiresIn),
+                Protocol = Protocol.HTTPS,
+                Verb = HttpVerb.GET
+            };
+
+            return _s3Client.GetPreSignedURL(request);
+        }
+
+        // Presigned URL cho client upload trực tiếp lớn S3 (PUT)
+        public string CreateUploadPresignedUrl(string key, string contentType, TimeSpan expiresIn)
+        {
+            var request = new GetPreSignedUrlRequest
+            {
+                BucketName = _options.BucketName,
+                Key = key,
+                Expires = DateTime.UtcNow.Add(expiresIn),
+                Protocol = Protocol.HTTPS,
+                Verb = HttpVerb.PUT,
+                ContentType = contentType
+            };
+
+            return _s3Client.GetPreSignedURL(request);
+        }
+    }
+}

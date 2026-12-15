@@ -1,0 +1,115 @@
+﻿.nav {
+    position: relative;
+    width: 64px;
+    background: #0068ff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 0;
+    gap: 8px;
+    flex-shrink: 0;
+    z-index: 40;
+
+    .avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        object-fit: cover;
+        background: #fff;
+        margin-bottom: 16px;
+        cursor: pointer;
+    }
+
+    .nav-btn {
+        width: 48px;
+        height: 48px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: #fff;
+        font-size: 22px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none;
+        cursor: pointer;
+
+        &:hover,
+        &.active {
+            background: rgba(255, 255, 255, 0.2);
+        }
+    }
+
+    .spacer {
+        flex: 1;
+    }
+
+    /* Menu nổi Cài đặt (theo mẫu addbuttonlogout.html) */
+    .settings-menu {
+        display: none;
+        position: absolute;
+        left: 72px;
+        bottom: 14px;
+        width: 176px;
+        background: #ffffff;
+        border: 1px solid #dfe2e7;
+        border-radius: 8px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+        padding: 4px 0;
+        z-index: 99;
+        color: #081c36;
+    }
+
+    .settings-menu.open {
+        display: block;
+    }
+
+    .settings-menu .settings-item {
+        width: 100%;
+        height: 32px;
+        padding: 0 10px;
+        border: none;
+        background: transparent;
+        color: #081c36;
+        font-size: 13px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        text-align: left;
+    }
+
+    .settings-menu .settings-item:hover {
+        background: #f3f5f6;
+    }
+
+    .settings-menu .s-icon {
+        width: 16px;
+        font-size: 13px;
+        flex-shrink: 0;
+        text-align: center;
+    }
+
+    .settings-menu .s-label {
+        flex: 1;
+        color: inherit;
+        white-space: nowrap;
+    }
+
+    .settings-menu .s-arrow {
+        color: #7589a3;
+        font-size: 14px;
+        flex-shrink: 0;
+    }
+
+    .settings-menu .settings-divider {
+        height: 1px;
+        background: #eceff3;
+        margin: 3px 0;
+    }
+
+    .settings-menu .settings-item.danger {
+        color: #d92d20;
+        font-weight: 500;
+    }
+}

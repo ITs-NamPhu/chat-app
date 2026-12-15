@@ -1,0 +1,313 @@
+﻿using ChatApp.Application.DTOs.Message;
+using ChatApp.Application.Features;
+using ChatApp.Application.InterfacesCommon;
+using ChatApp.Application.InterfacesService;
+using ChatApp.Application.Mappings;
+using ChatApp.Domain.InterfacesRepo;
+using ChatApp.Domain.Models;
+using Moq;
+
+namespace ChatApp.Tests;
+
+public class MessageServiceTests
+{
+    private static IMessageMapper CreateMapper() => new MessageMapper();
+
+    private static MessageService CreateService(
+        Mock<IConversation> conversationRepository,
+        Mock<IMessageRepo> messageRepository)
+    {
+        var chatHub = new Mock<IChatHub>();
+        var unreadCache = new Mock<IUnreadCountCache>();
+        return new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            chatHub.Object,
+            unreadCache.Object);
+    }
+
+    private static Mock<IConversation> CreateConversationRepository(
+        long conversationId = 10,
+        long userId = 1,
+        bool isMember = true)
+    {
+        var repository = new Mock<IConversation>();
+        repository
+            .Setup(r => r.getConversationByUser(conversationId, userId))
+            .ReturnsAsync(isMember ? new Conversation { ConversationID = conversationId } : null!);
+        return repository;
+    }
+
+    private static List<Message> CreateMessages(int count, DateTime newestAt)
+    {
+        return Enumerable.Range(0, count)
+            .Select(index => new Message
+            {
+                MessageID = 1000 - index,
+                ConversationId = 10,
+                SenderId = 2,
+                Content = $"message-{index}",
+                CreatedAt = newestAt.AddMinutes(-index)
+            })
+            .ToList();
+    }
+
+    [Fact]
+    public async Task SendMessageAsync_broadcasts_saved_message_to_all_conversation_members()
+    {
+        var conversationRepository = new Mock<IConversation>();
+        conversationRepository.Setup(r => r.getConversationByUser(10, 1)).ReturnsAsync(new Conversation { ConversationID = 10 });
+        conversationRepository.Setup(r => r.getUserofConversation(10)).ReturnsAsync(new List<long> { 1, 2, 3 });
+
+        var createdAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.AddMessageAsync(It.IsAny<Message>())).ReturnsAsync((Message message) =>
+        {
+            message.MessageID = 99;
+            message.CreatedAt = createdAt;
+            return message;
+        });
+
+        MessageDTO? broadcasted = null;
+        IReadOnlyCollection<long>? receiverIds = null;
+        var chatHub = new Mock<IChatHub>();
+        chatHub.Setup(h => h.SendMessage(It.IsAny<IEnumerable<long>>(), It.IsAny<MessageDTO>()))
+            .Callback<IEnumerable<long>, MessageDTO>((ids, dto) => { receiverIds = ids.ToList(); broadcasted = dto; })
+            .Returns(Task.CompletedTask);
+
+        var unreadCache = new Mock<IUnreadCountCache>();
+        unreadCache.Setup(c => c.IncrementAsync(It.IsAny<long>(), It.IsAny<long>())).Returns(Task.CompletedTask);
+
+        var service = new MessageService(conversationRepository.Object, messageRepository.Object, CreateMapper(), chatHub.Object, unreadCache.Object);
+        var result = await service.SendMessageAsync(10, new MessageDTO { ConversationId = 10, SenderId = 1, Content = "  hello  " });
+
+        Assert.Equal(new long[] { 1, 2, 3 }, receiverIds);
+        Assert.NotNull(broadcasted);
+        Assert.Equal(99, broadcasted!.Id);
+        Assert.Equal("hello", broadcasted.Content);
+        Assert.Equal(createdAt, broadcasted.Timestamp);
+        Assert.Equal(99, result.Id);
+    }
+
+    [Fact]
+    public async Task SendMessageAsync_increments_unread_cache_for_receivers_except_sender()
+    {
+        var conversationRepository = new Mock<IConversation>();
+        conversationRepository.Setup(r => r.getConversationByUser(10, 1)).ReturnsAsync(new Conversation { ConversationID = 10 });
+        conversationRepository.Setup(r => r.getUserofConversation(10)).ReturnsAsync(new List<long> { 1, 2, 3 });
+
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.AddMessageAsync(It.IsAny<Message>())).ReturnsAsync((Message message) =>
+        {
+            message.MessageID = 42;
+            message.CreatedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            return message;
+        });
+
+        var chatHub = new Mock<IChatHub>();
+        chatHub.Setup(h => h.SendMessage(It.IsAny<IEnumerable<long>>(), It.IsAny<MessageDTO>())).Returns(Task.CompletedTask);
+        var unreadCache = new Mock<IUnreadCountCache>();
+        unreadCache.Setup(c => c.IncrementAsync(It.IsAny<long>(), It.IsAny<long>())).Returns(Task.CompletedTask);
+
+        var service = new MessageService(conversationRepository.Object, messageRepository.Object, CreateMapper(), chatHub.Object, unreadCache.Object);
+        await service.SendMessageAsync(10, new MessageDTO { ConversationId = 10, SenderId = 1, Content = "hi" });
+
+        unreadCache.Verify(c => c.IncrementAsync(1, 10), Times.Never);
+        unreadCache.Verify(c => c.IncrementAsync(2, 10), Times.Once);
+        unreadCache.Verify(c => c.IncrementAsync(3, 10), Times.Once);
+    }
+
+    [Fact]
+    public async Task SendMessageAsync_returns_sender_name_from_sender_full_name()
+    {
+        var conversationRepository = new Mock<IConversation>();
+        conversationRepository.Setup(r => r.getConversationByUser(10, 7)).ReturnsAsync(new Conversation { ConversationID = 10 });
+        conversationRepository.Setup(r => r.getUserofConversation(10)).ReturnsAsync(new List<long> { 7 });
+
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.AddMessageAsync(It.IsAny<Message>())).ReturnsAsync((Message message) =>
+        {
+            message.MessageID = 12;
+            message.CreatedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            message.User = new User { UserID = 7, FullName = "Trần B" };
+            return message;
+        });
+
+        var chatHub = new Mock<IChatHub>();
+        chatHub.Setup(h => h.SendMessage(It.IsAny<IEnumerable<long>>(), It.IsAny<MessageDTO>())).Returns(Task.CompletedTask);
+        var unreadCache = new Mock<IUnreadCountCache>();
+
+        var service = new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            chatHub.Object,
+            unreadCache.Object);
+
+        var result = await service.SendMessageAsync(10, new MessageDTO { ConversationId = 10, SenderId = 7, Content = "hi" });
+
+        Assert.Equal("Trần B", result.SenderName);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_returns_latest_page_with_next_cursor()
+    {
+        var newestAt = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
+        var messages = CreateMessages(21, newestAt);
+        var conversationRepository = CreateConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.GetPageAsync(10, null, null, 21)).ReturnsAsync(messages);
+
+        var service = CreateService(conversationRepository, messageRepository);
+        var result = await service.GetMessagesAsync(10, 1, 20, null, null);
+
+        Assert.Equal(20, result.Items.Count);
+        Assert.Equal(1000, result.Items[0].Id);
+        Assert.True(result.HasMore);
+        Assert.Equal(messages[19].CreatedAt.ToString("O"), result.NextCursorCreatedAt);
+        Assert.Equal(messages[19].MessageID, result.NextCursorMessageId);
+        messageRepository.Verify(r => r.GetPageAsync(10, null, null, 21), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_newer_direction_uses_newer_repo_and_cursor()
+    {
+        var cursorAt = new DateTime(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc);
+        var newestAt = new DateTime(2026, 12, 3, 9, 30, 0, DateTimeKind.Utc);
+        var messages = new List<Message>
+        {
+            new() { MessageID = 20, ConversationId = 10, SenderId = 2, Content = "newest", CreatedAt = newestAt.AddMinutes(1) },
+            new() { MessageID = 11, ConversationId = 10, SenderId = 2, Content = "edge", CreatedAt = newestAt }
+        };
+        var conversationRepository = CreateConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.GetNewerPageAsync(10, cursorAt, 10, 2)).ReturnsAsync(messages);
+
+        var service = CreateService(conversationRepository, messageRepository);
+        var result = await service.GetMessagesAsync(10, 1, 1, cursorAt, 10, "newer");
+
+        // Lô newer phải trả về tin nhắn gần cursor nhất (id 11), không phải tin mới nhất (id 20);
+        // tin 20 là phần tử "peek" dùng để báo còn tin mới hơn ở lần load kế tiếp.
+        Assert.Single(result.Items);
+        Assert.Equal(11, result.Items[0].Id);
+        Assert.True(result.HasMoreNewer);
+        Assert.False(result.HasMore);
+        Assert.Equal(newestAt.ToString("O"), result.NextCursorCreatedAtNewer);
+        Assert.Equal(11, result.NextCursorMessageIdNewer);
+        messageRepository.Verify(r => r.GetNewerPageAsync(10, cursorAt, 10, 2), Times.Once);
+        messageRepository.Verify(r => r.GetPageAsync(It.IsAny<long>(), It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_rejects_cursor_with_only_one_component()
+    {
+        var conversationRepository = CreateConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        var service = CreateService(conversationRepository, messageRepository);
+        var cursorAt = new DateTime(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.GetMessagesAsync(10, 1, 20, cursorAt, null));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.GetMessagesAsync(10, 1, 20, null, 500));
+        messageRepository.Verify(r => r.GetPageAsync(It.IsAny<long>(), It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SearchMessagesAsync_returns_matches_with_total_and_cursor()
+    {
+        var conversationRepository = CreateConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        var newestAt = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
+        var messages = CreateMessages(3, newestAt);
+        messageRepository.Setup(r => r.SearchPageAsync(10, "hello", null, null, 21)).ReturnsAsync(messages);
+        messageRepository.Setup(r => r.CountSearchAsync(10, "hello")).ReturnsAsync(42);
+
+        var service = CreateService(conversationRepository, messageRepository);
+        var result = await service.SearchMessagesAsync(10, 1, "  HeLLo  ", 20, null, null);
+
+        Assert.Equal(3, result.Items.Count);
+        Assert.Equal(42, result.Total);
+        Assert.False(result.HasMore);
+        messageRepository.Verify(r => r.SearchPageAsync(10, "hello", null, null, 21), Times.Once);
+    }
+
+    [Fact]
+    public async Task SearchMessagesAsync_rejects_short_keyword()
+    {
+        var conversationRepository = CreateConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        var service = CreateService(conversationRepository, messageRepository);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SearchMessagesAsync(10, 1, "a", 20, null, null));
+        messageRepository.Verify(r => r.SearchPageAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetMessagesAroundAsync_returns_window_and_target()
+    {
+        var conversationRepository = CreateConversationRepository();
+        var target = new Message { MessageID = 50, ConversationId = 10, SenderId = 2, Content = "target", CreatedAt = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc) };
+        var around = new List<Message>
+        {
+            new() { MessageID = 51, ConversationId = 10, SenderId = 2, Content = "newer", CreatedAt = target.CreatedAt.AddMinutes(1) },
+            target,
+            new() { MessageID = 49, ConversationId = 10, SenderId = 2, Content = "older", CreatedAt = target.CreatedAt.AddMinutes(-1) }
+        };
+
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.GetByIdAsync(10, 50)).ReturnsAsync(target);
+        messageRepository.Setup(r => r.GetAroundAsync(10, target.CreatedAt, 50, 11, 10)).ReturnsAsync(around);
+
+        var service = CreateService(conversationRepository, messageRepository);
+        var result = await service.GetMessagesAroundAsync(10, 1, 50, 20);
+
+        Assert.Equal(50, result.TargetMessageId);
+        Assert.Equal(3, result.Items.Count);
+        Assert.False(result.HasMore);
+        Assert.False(result.HasMoreNewer);
+        messageRepository.Verify(r => r.GetPageAsync(It.IsAny<long>(), It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetMessagesAroundAsync_overfetch_sets_has_more_flags()
+    {
+        var conversationRepository = CreateConversationRepository();
+        var target = new Message { MessageID = 50, ConversationId = 10, SenderId = 2, Content = "target", CreatedAt = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc) };
+        var around = new List<Message>
+        {
+            new() { MessageID = 53, ConversationId = 10, SenderId = 2, Content = "n2", CreatedAt = target.CreatedAt.AddMinutes(3) },
+            new() { MessageID = 52, ConversationId = 10, SenderId = 2, Content = "n1", CreatedAt = target.CreatedAt.AddMinutes(2) },
+            new() { MessageID = 51, ConversationId = 10, SenderId = 2, Content = "n0", CreatedAt = target.CreatedAt.AddMinutes(1) },
+            target,
+            new() { MessageID = 49, ConversationId = 10, SenderId = 2, Content = "o0", CreatedAt = target.CreatedAt.AddMinutes(-1) },
+            new() { MessageID = 48, ConversationId = 10, SenderId = 2, Content = "o1", CreatedAt = target.CreatedAt.AddMinutes(-2) },
+            new() { MessageID = 47, ConversationId = 10, SenderId = 2, Content = "o2", CreatedAt = target.CreatedAt.AddMinutes(-3) },
+            new() { MessageID = 46, ConversationId = 10, SenderId = 2, Content = "o3", CreatedAt = target.CreatedAt.AddMinutes(-4) }
+        };
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.GetByIdAsync(10, 50)).ReturnsAsync(target);
+        messageRepository.Setup(r => r.GetAroundAsync(10, target.CreatedAt, 50, 4, 3)).ReturnsAsync(around);
+        var service = CreateService(conversationRepository, messageRepository);
+
+        var result = await service.GetMessagesAroundAsync(10, 1, 50, 6);
+
+        Assert.True(result.HasMoreNewer);
+        Assert.True(result.HasMore);
+        Assert.Equal(6, result.Items.Count);
+        Assert.Equal(52, result.Items[0].Id);
+        Assert.Equal(47, result.Items[^1].Id);
+        Assert.Equal(52, result.NextCursorMessageIdNewer);
+        Assert.Equal(47, result.NextCursorMessageId);
+    }
+
+    [Fact]
+    public async Task GetMessagesAroundAsync_throws_when_message_missing()
+    {
+        var conversationRepository = CreateConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.GetByIdAsync(10, 999)).ReturnsAsync((Message?)null);
+        var service = CreateService(conversationRepository, messageRepository);
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.GetMessagesAroundAsync(10, 1, 999, 20));
+    }
+}

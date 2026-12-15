@@ -1,0 +1,6 @@
+Chat-app/node_modules/
+Chat-app/dist/
+.git/
+.gitignore
+Dockerfile
+.dockerignore

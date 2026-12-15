@@ -1,0 +1,92 @@
+name: Build and Deploy to 2 Servers
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push Backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ChatApp_BE
+          file: ./ChatApp_BE/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/chatapp-backend:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/chatapp-backend:${{ github.sha }}
+      
+      - name: Validate VITE_API_URL
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+        run: |
+          if [ -z "$VITE_API_URL" ]; then
+            echo "::error::GitHub Variable VITE_API_URL must be set (e.g. https://chat.example.com)."
+            exit 1
+          fi
+
+      - name: Build and push Frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ChatApp_FE
+          file: ./ChatApp_FE/Dockerfile
+          push: true
+          build-args: |
+            VITE_API_URL=${{ vars.VITE_API_URL }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/chatapp-frontend:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/chatapp-frontend:${{ github.sha }}
+  
+  deploy-server-1:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy on Server 1 (LB + App)
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.SERVER1_HOST }}
+          username: ${{ secrets.SERVER1_USER }}
+          key: ${{ secrets.SERVER1_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/chatapp
+            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+            docker compose -f docker-compose.server1.prod.yml up -d nginx-lb redis
+            docker compose -f docker-compose.server1.prod.yml pull backend frontend
+            docker compose -f docker-compose.server1.prod.yml up -d --no-deps backend frontend
+            docker compose -f docker-compose.server1.prod.yml exec -T nginx-lb nginx -t
+            docker compose -f docker-compose.server1.prod.yml exec -T nginx-lb nginx -s reload
+            docker image prune -f
+
+  deploy-server-2:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy on Server 2 (Backend)
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.SERVER2_HOST }}
+          username: ${{ secrets.SERVER2_USER }}
+          key: ${{ secrets.SERVER2_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/chatapp-s2
+            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+            docker compose -f docker-compose.server2.prod.yml pull backend
+            docker compose -f docker-compose.server2.prod.yml up -d --no-deps backend
+            docker image prune -f

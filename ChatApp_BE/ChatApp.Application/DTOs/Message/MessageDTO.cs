@@ -1,0 +1,34 @@
+namespace ChatApp.Application.DTOs.Message
+{
+    public class MessageDTO
+    {
+        public long Id { get; set; }
+        public long ConversationId { get; set; }
+        public long SenderId { get; set; }
+        public string? SenderName { get; set; }
+        public string? SenderAvatarUrl { get; set; }
+        public string Content { get; set; }
+        public DateTime Timestamp { get; set; }
+    }
+
+    public class MessagePageResultDTO
+    {
+        public List<MessageDTO> Items { get; set; } = new();
+        public string? NextCursorCreatedAt { get; set; }
+        public long? NextCursorMessageId { get; set; }
+        public bool HasMore { get; set; }
+        public string? NextCursorCreatedAtNewer { get; set; }
+        public long? NextCursorMessageIdNewer { get; set; }
+        public bool HasMoreNewer { get; set; }
+    }
+
+    public class MessageSearchPageResultDTO : MessagePageResultDTO
+    {
+        public int Total { get; set; }
+    }
+
+    public class MessageAroundResultDTO : MessagePageResultDTO
+    {
+        public long TargetMessageId { get; set; }
+    }
+}

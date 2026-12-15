@@ -1,0 +1,9 @@
+services:
+  backend:
+    image: ${DOCKERHUB_USERNAME}/chatapp-backend:${TAG:-latest}
+    container_name: chatapp-backend
+    env_file:
+      - ./backend.env
+    ports:
+      - "5002:8080"
+    restart: unless-stopped

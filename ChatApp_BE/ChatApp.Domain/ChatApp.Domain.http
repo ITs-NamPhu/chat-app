@@ -1,0 +1,6 @@
+@ChatApp.Domain_HostAddress = http://localhost:5001
+
+GET {{ChatApp.Domain_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
