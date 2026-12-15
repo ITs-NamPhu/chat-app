@@ -22,4 +22,8 @@
     <ProjectReference Include="..\ChatApp.Infrastructure\ChatApp.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Update="wwwroot/images/default-*.png" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
