@@ -16,6 +16,9 @@ namespace ChatApp.Infrastructure.Persistence.Configurations
             builder.Property(m => m.MediaUrl)
                 .HasMaxLength(500);
 
+            builder.Property(m => m.OriginalFileName)
+                .HasMaxLength(255);
+
             builder.Property(m => m.MessageType)
                 .HasConversion<string>()
                 .HasMaxLength(20);

@@ -146,6 +146,25 @@ public class MapperTests
     }
 
     [Fact]
+    public void Message_dto_maps_original_file_name_and_media_key()
+    {
+        var message = new Message
+        {
+            MessageID = 10,
+            ConversationId = 1,
+            SenderId = 2,
+            Content = "caption",
+            MediaUrl = "chat/10/1/a.jpg",
+            OriginalFileName = "photo.jpg"
+        };
+
+        var dto = MessageMapper.ToMessageDTO(message);
+
+        Assert.Equal("chat/10/1/a.jpg", dto.MediaUrl);
+        Assert.Equal("photo.jpg", dto.OriginalFileName);
+    }
+
+    [Fact]
     public void Message_entity_maps_only_fields_that_get_persisted()
     {
         var dto = new MessageDTO
@@ -163,6 +182,7 @@ public class MapperTests
         Assert.Equal(5, entity.ConversationId);
         Assert.Equal(7, entity.SenderId);
         Assert.Equal("hi", entity.Content);
+        Assert.Null(entity.OriginalFileName);
     }
 
     [Fact]

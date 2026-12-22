@@ -7,6 +7,8 @@ namespace ChatApp.Application.DTOs.Message
         public long SenderId { get; set; }
         public string? SenderName { get; set; }
         public string? SenderAvatarUrl { get; set; }
+        public string? MediaUrl { get; set; }
+        public string? OriginalFileName { get; set; }
         public string Content { get; set; }
         public DateTime Timestamp { get; set; }
     }
@@ -46,4 +48,14 @@ namespace ChatApp.Application.DTOs.Message
         public string UploadUrl { get; set; } = string.Empty;
         public string ObjectKey { get; set; } = string.Empty;
     };
+
+    public class ConfirmAndSendMediaMessageRequest
+    {
+        public string ObjectKey { get; set; }
+        public string OriginalFileName { get; set; }
+        public string ContentType { get; set; }
+        public long FileSize { get; set; }
+        public string MediaType { get; set; }
+        public string? Caption { get; set; }
+    }
 }
