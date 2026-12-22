@@ -19,12 +19,14 @@ public class MessageServiceTests
     {
         var chatHub = new Mock<IChatHub>();
         var unreadCache = new Mock<IUnreadCountCache>();
+        var storage = new Mock<IFileStorageService>();
         return new MessageService(
             conversationRepository.Object,
             messageRepository.Object,
             CreateMapper(),
             chatHub.Object,
-            unreadCache.Object);
+            unreadCache.Object,
+            storage.Object);
     }
 
     private static Mock<IConversation> CreateConversationRepository(
@@ -79,7 +81,8 @@ public class MessageServiceTests
         var unreadCache = new Mock<IUnreadCountCache>();
         unreadCache.Setup(c => c.IncrementAsync(It.IsAny<long>(), It.IsAny<long>())).Returns(Task.CompletedTask);
 
-        var service = new MessageService(conversationRepository.Object, messageRepository.Object, CreateMapper(), chatHub.Object, unreadCache.Object);
+        var storage = new Mock<IFileStorageService>();
+        var service = new MessageService(conversationRepository.Object, messageRepository.Object, CreateMapper(), chatHub.Object, unreadCache.Object, storage.Object);
         var result = await service.SendMessageAsync(10, new MessageDTO { ConversationId = 10, SenderId = 1, Content = "  hello  " });
 
         Assert.Equal(new long[] { 1, 2, 3 }, receiverIds);
@@ -110,7 +113,8 @@ public class MessageServiceTests
         var unreadCache = new Mock<IUnreadCountCache>();
         unreadCache.Setup(c => c.IncrementAsync(It.IsAny<long>(), It.IsAny<long>())).Returns(Task.CompletedTask);
 
-        var service = new MessageService(conversationRepository.Object, messageRepository.Object, CreateMapper(), chatHub.Object, unreadCache.Object);
+        var storage = new Mock<IFileStorageService>();
+        var service = new MessageService(conversationRepository.Object, messageRepository.Object, CreateMapper(), chatHub.Object, unreadCache.Object, storage.Object);
         await service.SendMessageAsync(10, new MessageDTO { ConversationId = 10, SenderId = 1, Content = "hi" });
 
         unreadCache.Verify(c => c.IncrementAsync(1, 10), Times.Never);
@@ -138,12 +142,14 @@ public class MessageServiceTests
         chatHub.Setup(h => h.SendMessage(It.IsAny<IEnumerable<long>>(), It.IsAny<MessageDTO>())).Returns(Task.CompletedTask);
         var unreadCache = new Mock<IUnreadCountCache>();
 
+        var storage = new Mock<IFileStorageService>();
         var service = new MessageService(
             conversationRepository.Object,
             messageRepository.Object,
             CreateMapper(),
             chatHub.Object,
-            unreadCache.Object);
+            unreadCache.Object,
+            storage.Object);
 
         var result = await service.SendMessageAsync(10, new MessageDTO { ConversationId = 10, SenderId = 7, Content = "hi" });
 

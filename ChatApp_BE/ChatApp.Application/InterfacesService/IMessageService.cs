@@ -27,5 +27,31 @@ namespace ChatApp.Application.InterfacesService
             long userId,
             long messageId,
             int limit);
+
+        Task<PresignedUploadResponse> GetPresignUpload(
+            long userId,
+            long conversationId,
+            string fileName,
+            string contentType,
+            long fileSize
+        );
+
+        Task<bool> ConfirmUpload(
+            Guid RoomId,
+            string ObjectKey,
+            string OriginalFileName,
+            string ContentType,
+            long FileSize,
+            MessageMediaType MediaType,
+            string? Caption = null
+        );
+
+        public enum MessageMediaType
+        {
+            Text = 0,
+            Image = 1,
+            Document = 2,
+            Video = 3
+        }
     }
 }

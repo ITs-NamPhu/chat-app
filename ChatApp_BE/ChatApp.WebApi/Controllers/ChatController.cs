@@ -109,5 +109,10 @@ namespace ChatApp.WebApi.Controllers
             });
         }
 
+        [HttpGet("presignedURL")]
+        public Task<IActionResult> GetPresignURL()
+        {
+            throw new NotImplementedException();
+        }
     }
 }

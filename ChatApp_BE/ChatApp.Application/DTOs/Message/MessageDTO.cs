@@ -31,4 +31,19 @@ namespace ChatApp.Application.DTOs.Message
     {
         public long TargetMessageId { get; set; }
     }
+
+    public class RequestFileUpload
+    {
+        public long UserId { get; set; }
+        public long RoomId { get; set; }
+        public string FileName { get; set; }
+        public string ContentType { get; set; }
+        public long FileSize { get; set; }
+    };
+
+    public class PresignedUploadResponse
+    {
+        public string UploadUrl { get; set; }
+        public string ObjectKey { get; set; }
+    };
 }

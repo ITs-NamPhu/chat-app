@@ -4,6 +4,7 @@ using ChatApp.Infrastructure.Storeage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using ChatApp.Domain.InterfacesRepo;
 using ChatApp.Infrastructure.Repositories;
 using Npgsql;
@@ -34,7 +35,7 @@ namespace ChatApp.Infrastructure
             poolOptions.Validate();
 
             var connectionString = configuration.GetConnectionString("DefaultConnection")
-                ?? throw new InvalidOperationException("Thi?u connection string 'DefaultConnection'.");
+                ?? throw new InvalidOperationException("Thiếu connection string 'DefaultConnection'.");
 
             var npgsqlBuilder = new NpgsqlConnectionStringBuilder(connectionString)
             {
@@ -50,7 +51,7 @@ namespace ChatApp.Infrastructure
             services.AddDbContextPool<ChatDbContext>(
                 options => options.UseNpgsql(
                     npgsqlBuilder.ConnectionString,
-                    b => b.MigrationsAssembly(typeof(ChatDbContext).Assembly.FullName) // Ch? d?nh noi ch?a file Migration
+                    b => b.MigrationsAssembly(typeof(ChatDbContext).Assembly.FullName) // Chỉ định nơi chứaa file Migration
                 ),
                 poolOptions.DbContextPoolSize);
 
@@ -70,42 +71,32 @@ namespace ChatApp.Infrastructure
             services.AddScoped<IUnreadCountCache, RedisUnreadCountCache>();
             services.AddScoped<IPasswordHasher, PasswordHasher>();
             services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
-            services.Configure<AwsS3Options>(configuration.GetSection(AwsS3Options.SectionName));
 
-            // nếu có aws s3 thì sử dụng
-            // ngược lại thì chạy local (mặc định)
             var s3Options = configuration.GetSection(AwsS3Options.SectionName).Get<AwsS3Options>() ?? new AwsS3Options();
-            if (!string.IsNullOrWhiteSpace(s3Options.BucketName))
+            services.AddSingleton<IAmazonS3>(_ =>
             {
-                services.AddSingleton<IAmazonS3>(_ =>
+                var config = new AmazonS3Config
                 {
-                    var config = new AmazonS3Config
-                    {
-                        ForcePathStyle = s3Options.ForcePathStyle
-                    };
+                    ForcePathStyle = s3Options.ForcePathStyle
+                };
 
-                    if (!string.IsNullOrWhiteSpace(s3Options.ServiceURL))
-                    {
-                        config.ServiceURL = s3Options.ServiceURL;
-                    }
-                    else if (!string.IsNullOrWhiteSpace(s3Options.Region))
-                    {
-                        config.RegionEndpoint = RegionEndpoint.GetBySystemName(s3Options.Region);
-                    }
+                if (!string.IsNullOrWhiteSpace(s3Options.Region))
+                {
+                    config.RegionEndpoint = RegionEndpoint.GetBySystemName(s3Options.Region);
+                }
 
-                    if (!string.IsNullOrWhiteSpace(s3Options.AccessKey) && !string.IsNullOrWhiteSpace(s3Options.SecretKey))
-                    {
-                        return new AmazonS3Client(s3Options.AccessKey, s3Options.SecretKey, config);
-                    }
+                if (!string.IsNullOrWhiteSpace(s3Options.ServiceURL))
+                {
+                    config.ServiceURL = s3Options.ServiceURL;
+                }
 
-                    return new AmazonS3Client(config);
-                });
-                services.AddScoped<IFileStorageService, S3StorageService>();
-            }
-            else
-            {
-                services.AddScoped<IFileStorageService, LocalFileStorageService>();
-            }
+                if (!string.IsNullOrWhiteSpace(s3Options.AccessKey) && !string.IsNullOrWhiteSpace(s3Options.SecretKey))
+                {
+                    return new AmazonS3Client(s3Options.AccessKey, s3Options.SecretKey, config);
+                }
+
+                return new AmazonS3Client(config);
+            });
             services.AddScoped<IRefreshTokenHasher, Sha256RefreshTokenHasher>();
             services.AddScoped<IRefreshTokenSettings, RefreshTokenSettings>();
 
@@ -125,6 +116,50 @@ namespace ChatApp.Infrastructure
             services.AddScoped<IUserMapper, UserMapper>();
 
             return services;
+        }
+
+        private const string StorageProviderConfigKey = "Storage:Provider";
+
+        public static IServiceCollection AddFileStorage(
+            this IServiceCollection services,
+            IConfiguration configuration,
+            IHostEnvironment environment)
+        {
+            var configuredProvider = configuration[StorageProviderConfigKey];
+
+            if (string.IsNullOrWhiteSpace(configuredProvider))
+            {
+                return environment.IsDevelopment()
+                    ? services.AddSingleton<IFileStorageService, LocalFileStorageService>()
+                    : services.AddS3FileStorage(configuration);
+            }
+
+            var normalized = configuredProvider.Trim();
+            if (string.Equals(normalized, "Local", StringComparison.OrdinalIgnoreCase))
+            {
+                return services.AddSingleton<IFileStorageService, LocalFileStorageService>();
+            }
+
+            if (string.Equals(normalized, "S3", StringComparison.OrdinalIgnoreCase))
+            {
+                return services.AddS3FileStorage(configuration);
+            }
+
+            throw new InvalidOperationException(
+                $"Invalid '{StorageProviderConfigKey}' value '{configuredProvider}'. Use 'Local' or 'S3'.");
+        }
+
+        private static IServiceCollection AddS3FileStorage(
+            this IServiceCollection services,
+            IConfiguration configuration)
+        {
+            services.AddOptions<AwsS3Options>()
+                .Bind(configuration.GetSection(AwsS3Options.SectionName))
+                .Validate(o => !string.IsNullOrWhiteSpace(o.BucketName),
+                    "AwsS3:BucketName is required when Storage:Provider is S3.")
+                .ValidateOnStart();
+
+            return services.AddSingleton<IFileStorageService, S3StorageService>();
         }
     }
 }

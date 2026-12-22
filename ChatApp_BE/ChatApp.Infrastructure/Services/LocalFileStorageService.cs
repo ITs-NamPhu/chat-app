@@ -7,6 +7,8 @@ namespace ChatApp.Infrastructure.Services
     public class LocalFileStorageService : IFileStorageService
     {
         private const string AvatarFolder = "uploads/avatars";
+        private const string PresignedUrlNotSupportedMessage =
+            "Presigned URL chỉ hỗ trợ khi dùng S3/MinIO. Đặt Storage:Provider=S3 để sử dụng.";
         private readonly IWebHostEnvironment _environment;
 
         public LocalFileStorageService(IWebHostEnvironment environment)
@@ -50,6 +52,42 @@ namespace ChatApp.Infrastructure.Services
             Stream content = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
             var contentType = GetContentType(fullPath);
             return Task.FromResult((content, contentType));
+        }
+
+        public string CreateDownloadPresignedUrl(string key, TimeSpan expiresIn)
+        {
+            throw new NotSupportedException(PresignedUrlNotSupportedMessage);
+        }
+
+        public string CreateUploadPresignedUrl(string key, string contentType, TimeSpan expiresIn)
+        {
+            throw new NotSupportedException(PresignedUrlNotSupportedMessage);
+        }
+
+        public Task<bool> DeleteAsync(string objectKey, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(objectKey))
+            {
+                return Task.FromResult(false);
+            }
+
+            var webRoot = _environment.WebRootPath
+                ?? Path.Combine(_environment.ContentRootPath, "wwwroot");
+            var webRootFull = Path.GetFullPath(webRoot);
+            var webRootPrefix = webRootFull.EndsWith(Path.DirectorySeparatorChar)
+                ? webRootFull
+                : webRootFull + Path.DirectorySeparatorChar;
+
+            var relative = objectKey.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+            var fullPath = Path.GetFullPath(Path.Combine(webRootFull, relative));
+
+            if (!fullPath.StartsWith(webRootPrefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+            {
+                return Task.FromResult(false);
+            }
+
+            File.Delete(fullPath);
+            return Task.FromResult(true);
         }
 
         private static string GetContentType(string path)

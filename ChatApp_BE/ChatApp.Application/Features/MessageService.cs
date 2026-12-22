@@ -3,6 +3,7 @@ using ChatApp.Application.InterfacesCommon;
 using ChatApp.Domain.InterfacesRepo;
 using ChatApp.Domain.Models;
 using ChatApp.Application.InterfacesService;
+using System.Net;
 
 namespace ChatApp.Application.Features
 {
@@ -15,18 +16,22 @@ namespace ChatApp.Application.Features
         private readonly IMessageMapper _mapper;
         private readonly IChatHub _chatHub;
         private readonly IUnreadCountCache _unreadCountCache;
+
+        private readonly IFileStorageService _fileStoreageService;
         public MessageService(
             IConversation conversationRepository,
             IMessageRepo messageRepository,
             IMessageMapper mapper,
             IChatHub chatHub,
-            IUnreadCountCache unreadCountCache)
+            IUnreadCountCache unreadCountCache,
+            IFileStorageService fileStorageService)
         {
             _conversationRepository = conversationRepository;
             _messageRepository = messageRepository;
             _mapper = mapper;
             _chatHub = chatHub;
             _unreadCountCache = unreadCountCache;
+            _fileStoreageService = fileStorageService;
         }
 
         public async Task<MessageDTO> SendMessageAsync(long conversationId, MessageDTO message)
@@ -227,6 +232,29 @@ namespace ChatApp.Application.Features
                 target.MessageID);
         }
 
+        public Task<PresignedUploadResponse> GetPresignUpload(
+            long userId,
+            long conversationId,
+            string fileName,
+            string contentType,
+            long fileSize
+        )
+        {
+            throw new NotImplementedException();
+        }
+
+        public Task<bool> ConfirmUpload(
+            Guid RoomId,
+            string ObjectKey,
+            string OriginalFileName,
+            string ContentType,
+            long FileSize,
+            IMessageService.MessageMediaType MediaType,
+            string? Caption = null
+        )
+        {
+            throw new NotSupportedException("Chưa hỗ trợ xác nhận upload.");
+        }
         // đưa vào share 2 func dưới
         private async Task EnsureMemberAsync(long conversationId, long userId)
         {
@@ -242,6 +270,14 @@ namespace ChatApp.Application.Features
             DateTimeKind.Utc => value,
             DateTimeKind.Local => value.ToUniversalTime(),
             _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+
+        private static string GetExtensionFromContentType(string contentType) => contentType.ToLowerInvariant() switch
+        {
+            "video/mp4" => ".mp4",
+            "video/webm" => ".webm",
+            "video/quicktime" => ".mov",
+            _ => throw new ArgumentException($"Không hỗ trợ Content-Type: {contentType}")
         };
     }
 }
