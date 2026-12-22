@@ -3,6 +3,7 @@ using ChatApp.Application.InterfacesCommon;
 using ChatApp.Domain.InterfacesRepo;
 using ChatApp.Domain.Models;
 using ChatApp.Application.InterfacesService;
+using ChatApp.Application.Share;
 using System.Net;
 
 namespace ChatApp.Application.Features
@@ -10,6 +11,7 @@ namespace ChatApp.Application.Features
     public class MessageService : IMessageService
     {
         private const int MaxLimit = 50;
+        private static readonly TimeSpan PresignedUploadExpiry = TimeSpan.FromMinutes(15);
 
         private readonly IConversation _conversationRepository;
         private readonly IMessageRepo _messageRepository;
@@ -232,7 +234,7 @@ namespace ChatApp.Application.Features
                 target.MessageID);
         }
 
-        public Task<PresignedUploadResponse> GetPresignUpload(
+        public async Task<PresignedUploadResponse> GetPresignUpload(
             long userId,
             long conversationId,
             string fileName,
@@ -240,7 +242,20 @@ namespace ChatApp.Application.Features
             long fileSize
         )
         {
-            throw new NotImplementedException();
+            await EnsureMemberAsync(conversationId, userId);
+
+            var (normalizedType, ext) = MediaValidationRules.Validate(contentType, fileSize);
+            var objectKey = $"chat/{conversationId}/{userId}/{Guid.NewGuid():N}{ext}";
+            var uploadUrl = _fileStoreageService.CreateUploadPresignedUrl(
+                objectKey,
+                normalizedType,
+                PresignedUploadExpiry);
+
+            return new PresignedUploadResponse
+            {
+                UploadUrl = uploadUrl,
+                ObjectKey = objectKey
+            };
         }
 
         public Task<bool> ConfirmUpload(
@@ -270,14 +285,6 @@ namespace ChatApp.Application.Features
             DateTimeKind.Utc => value,
             DateTimeKind.Local => value.ToUniversalTime(),
             _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        };
-
-        private static string GetExtensionFromContentType(string contentType) => contentType.ToLowerInvariant() switch
-        {
-            "video/mp4" => ".mp4",
-            "video/webm" => ".webm",
-            "video/quicktime" => ".mov",
-            _ => throw new ArgumentException($"Không hỗ trợ Content-Type: {contentType}")
         };
     }
 }

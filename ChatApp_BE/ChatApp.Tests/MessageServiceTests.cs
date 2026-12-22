@@ -15,11 +15,12 @@ public class MessageServiceTests
 
     private static MessageService CreateService(
         Mock<IConversation> conversationRepository,
-        Mock<IMessageRepo> messageRepository)
+        Mock<IMessageRepo> messageRepository,
+        Mock<IFileStorageService>? storage = null)
     {
         var chatHub = new Mock<IChatHub>();
         var unreadCache = new Mock<IUnreadCountCache>();
-        var storage = new Mock<IFileStorageService>();
+        storage ??= new Mock<IFileStorageService>();
         return new MessageService(
             conversationRepository.Object,
             messageRepository.Object,
@@ -315,5 +316,99 @@ public class MessageServiceTests
         var service = CreateService(conversationRepository, messageRepository);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() => service.GetMessagesAroundAsync(10, 1, 999, 20));
+    }
+
+    [Fact]
+    public async Task GetPresignUpload_returns_url_and_key_for_image()
+    {
+        var conversationRepository = CreateConversationRepository(10, 1, true);
+        var messageRepository = new Mock<IMessageRepo>();
+        var storage = new Mock<IFileStorageService>();
+        string? capturedKey = null;
+        string? capturedContentType = null;
+        TimeSpan? capturedExpiry = null;
+        storage.Setup(s => s.CreateUploadPresignedUrl(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>()))
+            .Callback<string, string, TimeSpan>((key, contentType, expiry) =>
+            {
+                capturedKey = key;
+                capturedContentType = contentType;
+                capturedExpiry = expiry;
+            })
+            .Returns("https://s3.example/upload");
+
+        var service = CreateService(conversationRepository, messageRepository, storage);
+        var result = await service.GetPresignUpload(1, 10, "photo.JPG", "IMAGE/JPEG", 1024);
+
+        Assert.Equal("https://s3.example/upload", result.UploadUrl);
+        Assert.Matches(@"^chat/10/1/[0-9a-f]{32}\.jpg$", result.ObjectKey);
+        Assert.Equal(result.ObjectKey, capturedKey);
+        Assert.Equal("image/jpeg", capturedContentType);
+        Assert.Equal(TimeSpan.FromMinutes(15), capturedExpiry);
+    }
+
+    [Fact]
+    public async Task GetPresignUpload_returns_key_for_video_at_size_limit()
+    {
+        var conversationRepository = CreateConversationRepository(10, 1, true);
+        var storage = new Mock<IFileStorageService>();
+        storage.Setup(s => s.CreateUploadPresignedUrl(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>()))
+            .Returns("https://s3.example/video");
+
+        var service = CreateService(conversationRepository, new Mock<IMessageRepo>(), storage);
+        var result = await service.GetPresignUpload(1, 10, "clip.bin", "video/mp4", 50L * 1024 * 1024);
+
+        Assert.EndsWith(".mp4", result.ObjectKey);
+        storage.Verify(
+            s => s.CreateUploadPresignedUrl(result.ObjectKey, "video/mp4", TimeSpan.FromMinutes(15)),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GetPresignUpload_rejects_invalid_type_size_and_never_calls_storage()
+    {
+        var conversationRepository = CreateConversationRepository(10, 1, true);
+        var storage = new Mock<IFileStorageService>();
+        var service = CreateService(conversationRepository, new Mock<IMessageRepo>(), storage);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.GetPresignUpload(1, 10, "a.pdf", "application/pdf", 10));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.GetPresignUpload(1, 10, "a.png", "image/png", 5L * 1024 * 1024 + 1));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.GetPresignUpload(1, 10, "a.png", "image/png", 0));
+
+        storage.Verify(
+            s => s.CreateUploadPresignedUrl(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task GetPresignUpload_throws_Unauthorized_when_not_member()
+    {
+        var conversationRepository = CreateConversationRepository(10, 1, false);
+        var storage = new Mock<IFileStorageService>();
+        var service = CreateService(conversationRepository, new Mock<IMessageRepo>(), storage);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.GetPresignUpload(1, 10, "a.jpg", "image/jpeg", 1024));
+
+        storage.Verify(
+            s => s.CreateUploadPresignedUrl(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task GetPresignUpload_propagates_local_provider_NotSupportedException()
+    {
+        var conversationRepository = CreateConversationRepository(10, 1, true);
+        var storage = new Mock<IFileStorageService>();
+        storage.Setup(s => s.CreateUploadPresignedUrl(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>()))
+            .Throws(new NotSupportedException("Presigned chỉ hỗ trợ S3"));
+        var service = CreateService(conversationRepository, new Mock<IMessageRepo>(), storage);
+
+        var ex = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            service.GetPresignUpload(1, 10, "a.jpg", "image/jpeg", 1024));
+
+        Assert.Contains("S3", ex.Message);
     }
 }

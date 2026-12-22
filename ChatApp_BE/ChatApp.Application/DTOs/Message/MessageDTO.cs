@@ -43,7 +43,7 @@ namespace ChatApp.Application.DTOs.Message
 
     public class PresignedUploadResponse
     {
-        public string UploadUrl { get; set; }
-        public string ObjectKey { get; set; }
+        public string UploadUrl { get; set; } = string.Empty;
+        public string ObjectKey { get; set; } = string.Empty;
     };
 }
