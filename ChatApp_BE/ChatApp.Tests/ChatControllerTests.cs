@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using ChatApp.Application.Common;
 using ChatApp.Application.DTOs.Message;
 using ChatApp.Application.InterfacesService;
 using ChatApp.WebApi.Controllers;
@@ -43,5 +44,46 @@ public class ChatControllerTests
         Assert.NotNull(passed);
         Assert.Equal(42, passed!.SenderId);
         Assert.Equal("hello", passed.Content);
+    }
+
+    [Fact]
+    public async Task GetPresignURL_uses_token_user_and_route_conversation()
+    {
+        var messageService = new Mock<IMessageService>();
+        messageService
+            .Setup(service => service.GetPresignUpload(
+                It.IsAny<long>(),
+                It.IsAny<long>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<long>()))
+            .ReturnsAsync(new PresignedUploadResponse { UploadUrl = "u", ObjectKey = "k" });
+
+        var controller = new ChatController(messageService.Object);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim(ClaimTypes.NameIdentifier, "42") },
+                    "Test"))
+            }
+        };
+
+        var result = await controller.GetPresignURL(7, new RequestFileUpload
+        {
+            UserId = 999,
+            RoomId = 1,
+            FileName = "a.jpg",
+            ContentType = "image/jpeg",
+            FileSize = 1024
+        });
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        messageService.Verify(
+            service => service.GetPresignUpload(42, 7, "a.jpg", "image/jpeg", 1024),
+            Times.Once);
+        var response = Assert.IsType<ApiResponse<PresignedUploadResponse>>(ok.Value);
+        Assert.Equal("u", response.Dt!.UploadUrl);
     }
 }

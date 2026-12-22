@@ -109,10 +109,19 @@ namespace ChatApp.WebApi.Controllers
             });
         }
 
-        [HttpGet("presignedURL")]
-        public Task<IActionResult> GetPresignURL()
+        [HttpPost("{conversationId:long}/presigned-url")]
+        public async Task<IActionResult> GetPresignURL(
+            [FromRoute] long conversationId,
+            [FromBody] RequestFileUpload request)
         {
-            throw new NotImplementedException();
+            long userId = GetUserIdFromToken();
+            var result = await _messageService.GetPresignUpload(
+                userId,
+                conversationId,
+                request.FileName,
+                request.ContentType,
+                request.FileSize);
+            return Success(result);
         }
     }
 }
