@@ -75,9 +75,11 @@ namespace ChatApp.Infrastructure
             var s3Options = configuration.GetSection(AwsS3Options.SectionName).Get<AwsS3Options>() ?? new AwsS3Options();
             services.AddSingleton<IAmazonS3>(_ =>
             {
+                AWSConfigsS3.UseSignatureVersion4 = true;
                 var config = new AmazonS3Config
                 {
-                    ForcePathStyle = s3Options.ForcePathStyle
+                    ForcePathStyle = s3Options.ForcePathStyle,
+                    SignatureVersion = "4"
                 };
 
                 if (!string.IsNullOrWhiteSpace(s3Options.Region))

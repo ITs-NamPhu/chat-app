@@ -104,4 +104,70 @@ public class LocalFileStorageServiceTests
             Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public async Task DeleteAsync_returns_false_for_malformed_key()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            var service = new LocalFileStorageService(Env(root));
+
+            Assert.False(await service.DeleteAsync("bad\0key"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteAsync_rejects_absolute_and_backslash_traversal_keys()
+    {
+        var root = CreateTempDir();
+        var outsideName = "outside-" + Guid.NewGuid().ToString("N") + ".txt";
+        var outside = Path.Combine(Path.GetDirectoryName(root)!, outsideName);
+        await File.WriteAllTextAsync(outside, "x");
+        try
+        {
+            var service = new LocalFileStorageService(Env(root));
+
+            Assert.False(await service.DeleteAsync($"..\\{outsideName}"));
+            Assert.False(await service.DeleteAsync(outside));
+            Assert.True(File.Exists(outside));
+        }
+        finally
+        {
+            if (File.Exists(outside)) File.Delete(outside);
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteAsync_does_not_delete_case_variant_sibling_directory_on_linux()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var baseDir = CreateTempDir();
+        var webRoot = Path.Combine(baseDir, "wwwroot");
+        var sibling = Path.Combine(baseDir, "WWWROOT");
+        Directory.CreateDirectory(webRoot);
+        Directory.CreateDirectory(sibling);
+        var file = Path.Combine(sibling, "secret.txt");
+        await File.WriteAllTextAsync(file, "x");
+        try
+        {
+            var service = new LocalFileStorageService(Env(webRoot));
+
+            Assert.False(await service.DeleteAsync("../WWWROOT/secret.txt"));
+            Assert.True(File.Exists(file));
+        }
+        finally
+        {
+            Directory.Delete(baseDir, true);
+        }
+    }
 }

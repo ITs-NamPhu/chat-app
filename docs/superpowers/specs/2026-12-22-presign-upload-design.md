@@ -16,6 +16,10 @@ Hoàn thiện `MessageService.GetPresignUpload` để cấp presigned PUT URL ch
 - Không làm `ConfirmUpload`, lưu media vào DB, thêm field media vào `Message`/`MessageDTO`.
 - Không tích hợp frontend, không dọn file rác quá hạn.
 
+## Known limitation
+
+Presigned PUT chỉ ký URL theo `contentType` và không ràng buộc `Content-Length` thực tế khi client upload, nên `fileSize` chỉ là kiểm tra phía request. Khi implement `ConfirmUpload` phải `HeadObject` kiểm tra `ContentLength`/`ContentType` thật, từ chối và xoá object nếu lệch, đồng thời cấu hình lifecycle rule cho object rác.
+
 ## Decisions (đã chốt)
 
 - **Chỉ S3/MinIO**: nếu provider là Local, `CreateUploadPresignedUrl` ném `NotSupportedException` với thông báo rõ; middleware map thành HTTP 400 kèm message. Dev bật MinIO bằng `Storage__Provider=S3`.

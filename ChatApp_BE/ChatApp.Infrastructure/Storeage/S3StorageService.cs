@@ -1,4 +1,5 @@
-﻿using Amazon.S3;
+﻿using Amazon;
+using Amazon.S3;
 using Amazon.S3.Model;
 using ChatApp.Application.InterfacesCommon;
 using Microsoft.AspNetCore.Http;
@@ -10,6 +11,11 @@ namespace ChatApp.Infrastructure.Storeage
     {
         private readonly IAmazonS3 _s3Client;
         private readonly AwsS3Options _options;
+
+        static S3StorageService()
+        {
+            AWSConfigsS3.UseSignatureVersion4 = true;
+        }
 
         public S3StorageService(IAmazonS3 s3Client, IOptions<AwsS3Options> options)
         {

@@ -66,28 +66,50 @@ namespace ChatApp.Infrastructure.Services
 
         public Task<bool> DeleteAsync(string objectKey, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(objectKey))
+            if (string.IsNullOrWhiteSpace(objectKey) || !TryResolveWithinWebRoot(objectKey, out var fullPath))
             {
                 return Task.FromResult(false);
             }
 
-            var webRoot = _environment.WebRootPath
-                ?? Path.Combine(_environment.ContentRootPath, "wwwroot");
-            var webRootFull = Path.GetFullPath(webRoot);
-            var webRootPrefix = webRootFull.EndsWith(Path.DirectorySeparatorChar)
-                ? webRootFull
-                : webRootFull + Path.DirectorySeparatorChar;
-
-            var relative = objectKey.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
-            var fullPath = Path.GetFullPath(Path.Combine(webRootFull, relative));
-
-            if (!fullPath.StartsWith(webRootPrefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+            if (!File.Exists(fullPath))
             {
                 return Task.FromResult(false);
             }
 
             File.Delete(fullPath);
             return Task.FromResult(true);
+        }
+
+        private bool TryResolveWithinWebRoot(string objectKey, out string fullPath)
+        {
+            fullPath = string.Empty;
+            try
+            {
+                var webRoot = _environment.WebRootPath
+                    ?? Path.Combine(_environment.ContentRootPath, "wwwroot");
+                var webRootFull = Path.GetFullPath(webRoot);
+                var relative = objectKey
+                    .TrimStart('/', '\\')
+                    .Replace('/', Path.DirectorySeparatorChar)
+                    .Replace('\\', Path.DirectorySeparatorChar);
+                var candidate = Path.GetFullPath(Path.Combine(webRootFull, relative));
+                var relativeToRoot = Path.GetRelativePath(webRootFull, candidate);
+
+                if (relativeToRoot == "."
+                    || relativeToRoot == ".."
+                    || relativeToRoot.StartsWith(".." + Path.DirectorySeparatorChar)
+                    || Path.IsPathRooted(relativeToRoot))
+                {
+                    return false;
+                }
+
+                fullPath = candidate;
+                return true;
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return false;
+            }
         }
 
         private static string GetContentType(string path)

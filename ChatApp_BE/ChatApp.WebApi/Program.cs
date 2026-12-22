@@ -11,6 +11,7 @@ using ChatApp.Application.InterfacesService;
 using ChatApp.WebApi.Hubs;
 
 using StackExchange.Redis;
+
 namespace ChatApp.WebApi
 {
     public class Program
@@ -20,6 +21,7 @@ namespace ChatApp.WebApi
             var builder = WebApplication.CreateBuilder(args);
 
             builder.Services.AddInfrastructure(builder.Configuration);
+            builder.Services.AddFileStorage(builder.Configuration, builder.Environment);
 
             var redisConnectionString = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
 
