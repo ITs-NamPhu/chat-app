@@ -36,22 +36,12 @@ namespace ChatApp.Application.InterfacesService
             long fileSize
         );
 
-        Task<bool> ConfirmUpload(
-            Guid RoomId,
-            string ObjectKey,
-            string OriginalFileName,
-            string ContentType,
-            long FileSize,
-            MessageMediaType MediaType,
-            string? Caption = null
+        Task<MessageDTO> ConfirmUpload(
+            long userId,
+            long conversationId,
+            ConfirmAndSendMediaMessageRequest request
         );
 
-        public enum MessageMediaType
-        {
-            Text = 0,
-            Image = 1,
-            Document = 2,
-            Video = 3
-        }
+
     }
 }

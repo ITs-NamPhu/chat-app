@@ -47,6 +47,53 @@ public class ChatControllerTests
     }
 
     [Fact]
+    public async Task PostMedia_uses_token_user_route_conversation_and_request()
+    {
+        var messageService = new Mock<IMessageService>();
+        ConfirmAndSendMediaMessageRequest? passed = null;
+        messageService
+            .Setup(service => service.ConfirmUpload(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<ConfirmAndSendMediaMessageRequest>()))
+            .Callback<long, long, ConfirmAndSendMediaMessageRequest>((_, _, request) => passed = request)
+            .ReturnsAsync(new MessageDTO
+            {
+                Id = 5,
+                ConversationId = 7,
+                SenderId = 42,
+                MediaUrl = "https://s3/view",
+                OriginalFileName = "a.jpg"
+            });
+
+        var controller = new ChatController(messageService.Object);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim(ClaimTypes.NameIdentifier, "42") },
+                    "Test"))
+            }
+        };
+        var request = new ConfirmAndSendMediaMessageRequest
+        {
+            ObjectKey = "temp/chat/7/42/a.jpg",
+            OriginalFileName = "a.jpg",
+            ContentType = "image/jpeg",
+            FileSize = 1024,
+            MediaType = "Image",
+            Caption = "cap"
+        };
+
+        var result = await controller.PostMedia(7, request);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        messageService.Verify(service => service.ConfirmUpload(42, 7, request), Times.Once);
+        Assert.Same(request, passed);
+        var response = Assert.IsType<ApiResponse<MessageDTO>>(ok.Value);
+        Assert.Equal(5, response.Dt!.Id);
+        Assert.Equal("https://s3/view", response.Dt.MediaUrl);
+    }
+
+    [Fact]
     public async Task GetPresignURL_uses_token_user_and_route_conversation()
     {
         var messageService = new Mock<IMessageService>();

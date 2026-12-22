@@ -3,6 +3,8 @@ using ChatApp.Application.Features;
 using ChatApp.Application.InterfacesCommon;
 using ChatApp.Application.InterfacesService;
 using ChatApp.Application.Mappings;
+using ChatApp.Application.Share;
+using ChatApp.Domain.Enums;
 using ChatApp.Domain.InterfacesRepo;
 using ChatApp.Domain.Models;
 using Moq;
@@ -54,6 +56,239 @@ public class MessageServiceTests
                 CreatedAt = newestAt.AddMinutes(-index)
             })
             .ToList();
+    }
+
+    private static ConfirmAndSendMediaMessageRequest ValidMediaRequest() => new()
+    {
+        ObjectKey = "temp/chat/10/1/abc.jpg",
+        OriginalFileName = "photo.jpg",
+        ContentType = "image/jpeg",
+        FileSize = 1024,
+        MediaType = "Image",
+        Caption = "  hi  "
+    };
+
+    private static Mock<IConversation> CreateMediaConversationRepository()
+    {
+        var repository = CreateConversationRepository(10, 1, true);
+        repository.Setup(r => r.getUserofConversation(10)).ReturnsAsync(new List<long> { 1, 2, 3 });
+        return repository;
+    }
+
+    private static void CompleteCreatedMessage(Message message)
+    {
+        message.MessageID = 77;
+        message.CreatedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        message.User = new User { UserID = 1, FullName = "Nguyễn Văn A" };
+    }
+
+    [Fact]
+    public async Task ConfirmUpload_persists_media_message_and_uses_shared_broadcast_flow()
+    {
+        var conversationRepository = CreateMediaConversationRepository();
+        Message? capturedEntity = null;
+        var messageRepository = new Mock<IMessageRepo>();
+        messageRepository.Setup(r => r.AddMessageAsync(It.IsAny<Message>())).ReturnsAsync((Message message) =>
+        {
+            capturedEntity = message;
+            CompleteCreatedMessage(message);
+            return message;
+        });
+
+        MessageDTO? broadcasted = null;
+        IReadOnlyCollection<long>? receiverIds = null;
+        var chatHub = new Mock<IChatHub>();
+        chatHub.Setup(h => h.SendMessage(It.IsAny<IEnumerable<long>>(), It.IsAny<MessageDTO>()))
+            .Callback<IEnumerable<long>, MessageDTO>((ids, dto) => { receiverIds = ids.ToList(); broadcasted = dto; })
+            .Returns(Task.CompletedTask);
+
+        var unreadCache = new Mock<IUnreadCountCache>();
+        unreadCache.Setup(c => c.IncrementAsync(It.IsAny<long>(), It.IsAny<long>())).Returns(Task.CompletedTask);
+
+        var storage = new Mock<IFileStorageService>();
+        storage.Setup(s => s.ExistsAsync("temp/chat/10/1/abc.jpg", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        storage.Setup(s => s.GetSizeAsync("temp/chat/10/1/abc.jpg", It.IsAny<CancellationToken>())).ReturnsAsync(1024);
+        storage.Setup(s => s.MoveFromTempAsync("temp/chat/10/1/abc.jpg", "chat/10/image", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("chat/10/image/abc.jpg");
+        storage.Setup(s => s.CreateDownloadPresignedUrl("chat/10/image/abc.jpg", It.IsAny<TimeSpan>()))
+            .Returns("https://s3/view");
+
+        var service = new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            chatHub.Object,
+            unreadCache.Object,
+            storage.Object);
+
+        var result = await service.ConfirmUpload(1, 10, ValidMediaRequest());
+
+        Assert.NotNull(capturedEntity);
+        Assert.Equal(10, capturedEntity!.ConversationId);
+        Assert.Equal(1, capturedEntity.SenderId);
+        Assert.Equal("hi", capturedEntity.Content);
+        Assert.Equal(MessageType.Image, capturedEntity.MessageType);
+        Assert.Equal("chat/10/image/abc.jpg", capturedEntity.MediaUrl);
+        Assert.Equal("photo.jpg", capturedEntity.OriginalFileName);
+
+        storage.Verify(
+            s => s.MoveFromTempAsync("temp/chat/10/1/abc.jpg", "chat/10/image", It.IsAny<CancellationToken>()),
+            Times.Once);
+        Assert.Equal(new long[] { 1, 2, 3 }, receiverIds);
+        Assert.NotNull(broadcasted);
+        Assert.Equal(77, broadcasted!.Id);
+        Assert.Equal("hi", broadcasted.Content);
+        Assert.Equal("https://s3/view", broadcasted.MediaUrl);
+        Assert.Equal("photo.jpg", broadcasted.OriginalFileName);
+        Assert.Equal(77, result.Id);
+        Assert.Equal("https://s3/view", result.MediaUrl);
+        Assert.Equal("photo.jpg", result.OriginalFileName);
+        unreadCache.Verify(c => c.IncrementAsync(1, 10), Times.Never);
+        unreadCache.Verify(c => c.IncrementAsync(2, 10), Times.Once);
+        unreadCache.Verify(c => c.IncrementAsync(3, 10), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmUpload_rejects_non_member_before_storage()
+    {
+        var conversationRepository = CreateConversationRepository(10, 1, false);
+        var messageRepository = new Mock<IMessageRepo>();
+        var storage = new Mock<IFileStorageService>();
+        var service = new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            new Mock<IChatHub>().Object,
+            new Mock<IUnreadCountCache>().Object,
+            storage.Object);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.ConfirmUpload(1, 10, ValidMediaRequest()));
+
+        storage.Verify(s => s.ExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        storage.Verify(s => s.GetSizeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        storage.Verify(s => s.MoveFromTempAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        storage.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmUpload_rejects_forged_object_key()
+    {
+        var conversationRepository = CreateMediaConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        var storage = new Mock<IFileStorageService>();
+        var service = new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            new Mock<IChatHub>().Object,
+            new Mock<IUnreadCountCache>().Object,
+            storage.Object);
+
+        var wrongOwner = ValidMediaRequest();
+        wrongOwner.ObjectKey = "temp/chat/10/2/abc.jpg";
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ConfirmUpload(1, 10, wrongOwner));
+
+        var traversal = ValidMediaRequest();
+        traversal.ObjectKey = "temp/chat/10/1/../2/abc.jpg";
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ConfirmUpload(1, 10, traversal));
+
+        storage.Verify(s => s.ExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmUpload_throws_when_temp_file_missing()
+    {
+        var conversationRepository = CreateMediaConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        var storage = new Mock<IFileStorageService>();
+        storage.Setup(s => s.ExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var service = new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            new Mock<IChatHub>().Object,
+            new Mock<IUnreadCountCache>().Object,
+            storage.Object);
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            service.ConfirmUpload(1, 10, ValidMediaRequest()));
+
+        storage.Verify(s => s.MoveFromTempAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        messageRepository.Verify(r => r.AddMessageAsync(It.IsAny<Message>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmUpload_deletes_temp_when_actual_size_exceeds_limit()
+    {
+        var conversationRepository = CreateMediaConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        var storage = new Mock<IFileStorageService>();
+        storage.Setup(s => s.ExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        storage.Setup(s => s.GetSizeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MediaValidationRules.MaxImageBytes + 1);
+        storage.Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var service = new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            new Mock<IChatHub>().Object,
+            new Mock<IUnreadCountCache>().Object,
+            storage.Object);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.ConfirmUpload(1, 10, ValidMediaRequest()));
+
+        storage.Verify(s => s.DeleteAsync("temp/chat/10/1/abc.jpg", It.IsAny<CancellationToken>()), Times.Once);
+        storage.Verify(s => s.MoveFromTempAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        messageRepository.Verify(r => r.AddMessageAsync(It.IsAny<Message>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmUpload_rejects_invalid_or_text_media_type()
+    {
+        var conversationRepository = CreateMediaConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        var storage = new Mock<IFileStorageService>();
+        var service = new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            new Mock<IChatHub>().Object,
+            new Mock<IUnreadCountCache>().Object,
+            storage.Object);
+
+        var textRequest = ValidMediaRequest();
+        textRequest.MediaType = "Text";
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ConfirmUpload(1, 10, textRequest));
+
+        var unknownRequest = ValidMediaRequest();
+        unknownRequest.MediaType = "unknown";
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ConfirmUpload(1, 10, unknownRequest));
+
+        storage.Verify(s => s.ExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmUpload_rejects_overlong_original_file_name()
+    {
+        var conversationRepository = CreateMediaConversationRepository();
+        var messageRepository = new Mock<IMessageRepo>();
+        var storage = new Mock<IFileStorageService>();
+        var service = new MessageService(
+            conversationRepository.Object,
+            messageRepository.Object,
+            CreateMapper(),
+            new Mock<IChatHub>().Object,
+            new Mock<IUnreadCountCache>().Object,
+            storage.Object);
+
+        var request = ValidMediaRequest();
+        request.OriginalFileName = new string('a', 256);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ConfirmUpload(1, 10, request));
+
+        storage.Verify(s => s.ExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -340,7 +575,7 @@ public class MessageServiceTests
         var result = await service.GetPresignUpload(1, 10, "photo.JPG", "IMAGE/JPEG", 1024);
 
         Assert.Equal("https://s3.example/upload", result.UploadUrl);
-        Assert.Matches(@"^chat/10/1/[0-9a-f]{32}\.jpg$", result.ObjectKey);
+        Assert.Matches(@"^temp/chat/10/1/[0-9a-f]{32}\.jpg$", result.ObjectKey);
         Assert.Equal(result.ObjectKey, capturedKey);
         Assert.Equal("image/jpeg", capturedContentType);
         Assert.Equal(TimeSpan.FromMinutes(15), capturedExpiry);

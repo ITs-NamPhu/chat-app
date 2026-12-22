@@ -123,5 +123,18 @@ namespace ChatApp.WebApi.Controllers
                 request.FileSize);
             return Success(result);
         }
+
+        [HttpPost("{conversationId:long}/media")]
+        public async Task<IActionResult> PostMedia(
+            [FromRoute] long conversationId,
+            [FromBody] ConfirmAndSendMediaMessageRequest request)
+        {
+            long userId = GetUserIdFromToken();
+            var result = await _messageService.ConfirmUpload(
+                userId,
+                conversationId,
+                request);
+            return Success(result);
+        }
     }
 }
