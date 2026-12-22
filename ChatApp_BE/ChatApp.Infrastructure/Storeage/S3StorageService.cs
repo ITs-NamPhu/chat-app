@@ -104,6 +104,47 @@ namespace ChatApp.Infrastructure.Storeage
                 ? Protocol.HTTP
                 : Protocol.HTTPS;
         }
+        public async Task<bool> ExistsAsync(string objectKey, CancellationToken ct = default)
+        {
+            try
+            {
+                await _s3Client.GetObjectMetadataAsync(_options.BucketName, objectKey.TrimStart('/'), ct);
+                return true;
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound
+                || string.Equals(ex.ErrorCode, "NoSuchKey", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        public async Task<long> GetSizeAsync(string objectKey, CancellationToken ct = default)
+        {
+            var meta = await _s3Client.GetObjectMetadataAsync(_options.BucketName, objectKey.TrimStart('/'), ct);
+            return meta.ContentLength;
+        }
+
+        public async Task<string> MoveFromTempAsync(
+            string tempObjectKey,
+            string destinationFolder,
+            CancellationToken ct = default)
+        {
+            var cleanTempKey = tempObjectKey.TrimStart('/');
+            var fileName = Path.GetFileName(cleanTempKey);
+            var destKey = $"{destinationFolder.Trim('/')}/{fileName}";
+
+            await _s3Client.CopyObjectAsync(new CopyObjectRequest
+            {
+                SourceBucket = _options.BucketName,
+                SourceKey = cleanTempKey,
+                DestinationBucket = _options.BucketName,
+                DestinationKey = destKey
+            }, ct);
+
+            await _s3Client.DeleteObjectAsync(_options.BucketName, cleanTempKey, ct);
+            return destKey;
+        }
+
         public async Task<bool> DeleteAsync(string objectKey, CancellationToken ct = default)
         {
             await _s3Client.DeleteObjectAsync(_options.BucketName, objectKey.TrimStart('/'), ct);

@@ -44,6 +44,39 @@ public class LocalFileStorageServiceTests
     }
 
     [Fact]
+    public async Task ExistsAsync_throws_NotSupportedException_mentioning_S3()
+    {
+        var service = new LocalFileStorageService(Env(Path.GetTempPath()));
+
+        var ex = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            service.ExistsAsync("temp/chat/1/2/a.jpg"));
+
+        Assert.Contains("S3", ex.Message);
+    }
+
+    [Fact]
+    public async Task GetSizeAsync_throws_NotSupportedException_mentioning_S3()
+    {
+        var service = new LocalFileStorageService(Env(Path.GetTempPath()));
+
+        var ex = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            service.GetSizeAsync("temp/chat/1/2/a.jpg"));
+
+        Assert.Contains("S3", ex.Message);
+    }
+
+    [Fact]
+    public async Task MoveFromTempAsync_throws_NotSupportedException_mentioning_S3()
+    {
+        var service = new LocalFileStorageService(Env(Path.GetTempPath()));
+
+        var ex = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            service.MoveFromTempAsync("temp/chat/1/2/a.jpg", "chat/1/image"));
+
+        Assert.Contains("S3", ex.Message);
+    }
+
+    [Fact]
     public async Task DeleteAsync_removes_file_inside_webroot_and_returns_true()
     {
         var root = CreateTempDir();

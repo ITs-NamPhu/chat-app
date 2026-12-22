@@ -64,6 +64,21 @@ namespace ChatApp.Infrastructure.Services
             throw new NotSupportedException(PresignedUrlNotSupportedMessage);
         }
 
+        public Task<bool> ExistsAsync(string objectKey, CancellationToken ct = default)
+        {
+            return Task.FromException<bool>(new NotSupportedException(PresignedUrlNotSupportedMessage));
+        }
+
+        public Task<long> GetSizeAsync(string objectKey, CancellationToken ct = default)
+        {
+            return Task.FromException<long>(new NotSupportedException(PresignedUrlNotSupportedMessage));
+        }
+
+        public Task<string> MoveFromTempAsync(string tempObjectKey, string destinationFolder, CancellationToken ct = default)
+        {
+            return Task.FromException<string>(new NotSupportedException(PresignedUrlNotSupportedMessage));
+        }
+
         public Task<bool> DeleteAsync(string objectKey, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(objectKey) || !TryResolveWithinWebRoot(objectKey, out var fullPath))
