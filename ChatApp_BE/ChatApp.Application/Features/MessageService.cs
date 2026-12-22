@@ -278,13 +278,28 @@ namespace ChatApp.Application.Features
                 throw new ArgumentException("Tên file vượt quá độ dài cho phép.");
             }
 
-            if (!Enum.TryParse<MessageType>(request.MediaType, ignoreCase: true, out var mediaType)
-                || mediaType is not (MessageType.Image or MessageType.Video or MessageType.File))
+            if (!TryParseMediaType(request.MediaType, out var mediaType))
             {
                 throw new ArgumentException("Loại media không hợp lệ.");
             }
 
-            MediaValidationRules.Validate(request.ContentType, request.FileSize);
+            var (normalizedContentType, normalizedExtension) =
+                MediaValidationRules.Validate(request.ContentType, request.FileSize);
+            var expectedMediaType = normalizedContentType.StartsWith("image/", StringComparison.Ordinal)
+                ? MessageType.Image
+                : MessageType.Video;
+            if (mediaType != expectedMediaType)
+            {
+                throw new ArgumentException("Loại media không khớp với Content-Type.");
+            }
+
+            var fileName = request.ObjectKey[expectedPrefix.Length..];
+            if (fileName.Contains('/')
+                || fileName.Length <= normalizedExtension.Length
+                || !fileName.EndsWith(normalizedExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("Phần mở rộng của ObjectKey không khớp với Content-Type.");
+            }
 
             if (!await _fileStoreageService.ExistsAsync(request.ObjectKey))
             {
@@ -339,6 +354,25 @@ namespace ChatApp.Application.Features
             await _chatHub.SendMessage(receiverIds, savedDto);
 
             return savedDto;
+        }
+
+        private static bool TryParseMediaType(string? value, out MessageType mediaType)
+        {
+            switch (value?.Trim().ToLowerInvariant())
+            {
+                case "image":
+                    mediaType = MessageType.Image;
+                    return true;
+                case "video":
+                    mediaType = MessageType.Video;
+                    return true;
+                case "file":
+                    mediaType = MessageType.File;
+                    return true;
+                default:
+                    mediaType = MessageType.Text;
+                    return false;
+            }
         }
 
         private void ResolveMediaUrls(IEnumerable<MessageDTO> messages)
