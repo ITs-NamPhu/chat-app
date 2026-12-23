@@ -110,6 +110,7 @@ namespace ChatApp.Infrastructure
             // DI validators
             services.AddScoped<IValidator<RegisterRequestDTO>, RegisterRequestValidator>();
             services.AddScoped<IValidator<UserUpdateRequestDTO>, UserUpdateRequestValidator>();
+            services.AddScoped<IValidator<UserAvatarUpdateRequestDTO>, UserAvatarUpdateRequestValidator>();
 
             // DI mapper 
             services.AddScoped<IAuthMapper, AuthMapper>();

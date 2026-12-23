@@ -6,5 +6,6 @@ namespace ChatApp.Application.InterfacesService
     {
         Task<UserDTO> GetUserByIdServiceAsync(long userId, long userIdFromToken);
         Task<UserUpdateResponseDTO> UpdateUserAsync(long userId, UserUpdateRequestDTO userDto);
+        Task<UserUpdateResponseDTO> UpdateUserAvatarAsync(long userId, UserAvatarUpdateRequestDTO avatarDto);
     }
 }

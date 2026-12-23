@@ -7,7 +7,6 @@ namespace ChatApp.Application.DTOs.User
         public string? Username { get; set; }
         public string? FullName { get; set; }
         public string? Email { get; set; }
-        public IFormFile? AvatarUrl { get; set; }
 
         [JsonIgnore]
         public long UserId { get; set; }
