@@ -1,4 +1,5 @@
 ﻿import React from 'react';
+import AuthImage from '../../../Common/AuthImage';
 
 const ConversationListItem = ({ item, isActive = false, currentUserId, subText, onClick }) => {
     const lastMessage = item.lastMessage;
@@ -16,7 +17,14 @@ const ConversationListItem = ({ item, isActive = false, currentUserId, subText, 
             className={`conv ${isActive ? 'active' : ''}`}
             onClick={() => onClick && onClick(item)}
         >
-            <img className="av" src={item.avatarUrl} alt={item.name} />
+            <AuthImage
+                className="av"
+                src={item.avatarUrl}
+                alt={item.name}
+                fallback={item.isGroup
+                    ? '/images/default-group-avatar.png'
+                    : '/images/default-user-avatar.png'}
+            />
             <div className="info">
                 <div className="name">{item.name}</div>
                 <div className="last">{secondaryText}</div>

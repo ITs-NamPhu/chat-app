@@ -1,5 +1,6 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import ArchiveDrawer from '../ArchiveDrawer/ArchiveDrawer';
+import AuthImage from '../../../Common/AuthImage';
 import MessageSearch, { highlightText } from './MessageSearch';
 import './ChatWindow.scss';
 
@@ -116,7 +117,14 @@ const ChatWindow = ({
     return (
         <main className={`chat ${drawerOpen ? 'drawer-active' : ''}`}>
             <div className="head">
-                <img className="av" src={conversation.avatarUrl} alt={conversation.name} />
+                <AuthImage
+                    className="av"
+                    src={conversation.avatarUrl}
+                    alt={conversation.name}
+                    fallback={conversation.isGroup
+                        ? '/images/default-group-avatar.png'
+                        : '/images/default-user-avatar.png'}
+                />
                 <div className="head-info">
                     <div className="title">{conversation.name}</div>
                     <div className="status">Đang hoạt động</div>
@@ -174,7 +182,7 @@ const ChatWindow = ({
                         className={`row ${message.me ? 'me' : ''}`}
                     >
                         {!message.me && (
-                            <img
+                            <AuthImage
                                 className="av"
                                 src={conversation.isGroup
                                     ? (message.senderAvatarUrl || conversation.avatarUrl)
