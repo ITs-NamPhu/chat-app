@@ -6,9 +6,6 @@ namespace ChatApp.Application.Validators
 {
     public class UserUpdateRequestValidator : AbstractValidator<UserUpdateRequestDTO>
     {
-        private static readonly string[] AllowedAvatarExtensions = { ".jpg", ".jpeg", ".png", ".gif", ".webp" };
-        private const long MaxAvatarSize = 5 * 1024 * 1024;
-
         public UserUpdateRequestValidator(IUserRepo userRepo)
         {
             RuleFor(x => x.Username)
@@ -31,15 +28,6 @@ namespace ChatApp.Application.Validators
             RuleFor(x => x.FullName)
                 .NotEmpty().WithMessage("FullName không được để trống.")
                 .MaximumLength(100).WithMessage("FullName tối đa 100 ký tự.");
-
-            When(x => x.AvatarUrl != null, () =>
-            {
-                RuleFor(x => x.AvatarUrl!)
-                    .Must(file => AllowedAvatarExtensions.Contains(Path.GetExtension(file.FileName).ToLowerInvariant()))
-                    .WithMessage("Avatar chỉ chấp nhận các định dạng: .jpg, .jpeg, .png, .gif, .webp.")
-                    .Must(file => file.Length <= MaxAvatarSize)
-                    .WithMessage("Avatar không được vượt quá 5MB.");
-            });
         }
     }
 }

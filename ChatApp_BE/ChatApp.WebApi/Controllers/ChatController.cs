@@ -109,5 +109,45 @@ namespace ChatApp.WebApi.Controllers
             });
         }
 
+        [HttpPost("{conversationId:long}/messages/media-urls")]
+        public async Task<IActionResult> RefreshMediaUrls(
+            [FromRoute] long conversationId,
+            [FromBody] RefreshMediaUrlsRequest? request)
+        {
+            long userId = GetUserIdFromToken();
+            var result = await _messageService.RefreshMediaUrlsAsync(
+                userId,
+                conversationId,
+                request?.MessageIds);
+            return Success(result);
+        }
+
+        [HttpPost("{conversationId:long}/presigned-url")]
+        public async Task<IActionResult> GetPresignURL(
+            [FromRoute] long conversationId,
+            [FromBody] RequestFileUpload request)
+        {
+            long userId = GetUserIdFromToken();
+            var result = await _messageService.GetPresignUpload(
+                userId,
+                conversationId,
+                request.FileName,
+                request.ContentType,
+                request.FileSize);
+            return Success(result);
+        }
+
+        [HttpPost("{conversationId:long}/media")]
+        public async Task<IActionResult> PostMedia(
+            [FromRoute] long conversationId,
+            [FromBody] ConfirmAndSendMediaMessageRequest request)
+        {
+            long userId = GetUserIdFromToken();
+            var result = await _messageService.ConfirmUpload(
+                userId,
+                conversationId,
+                request);
+            return Success(result);
+        }
     }
 }

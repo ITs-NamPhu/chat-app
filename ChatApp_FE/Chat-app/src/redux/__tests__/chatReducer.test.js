@@ -6,8 +6,10 @@ import {
     fetchMessagesSuccess,
     fetchRecentSuccess,
     receiveMessage,
+    searchMessagesSuccess,
     selectConversation,
     sendMessageSuccess,
+    updateMediaUrls,
     upsertConversation
 } from '../action/chatAction.js'
 import chatReducer, { initialChatState } from '../reducer/chatReducer.js'
@@ -301,4 +303,81 @@ test('upsertConversation adds a conversation that is not present yet', () => {
     assert.deepEqual(next.conversations.map((item) => item.id), [5])
     assert.equal(next.conversations[0].name, 'Group')
     assert.equal(next.conversations[0].isGroup, true)
+})
+
+test('updateMediaUrls refreshes matching media URLs in conversation and search results', () => {
+    const withMessages = chatReducer(
+        initialChatState,
+        fetchMessagesSuccess({
+            conversationId: 7,
+            items: [
+                { id: 1, mediaUrl: 'https://s3/old-1', mediaUrlExpiresAt: '2026-12-26T09:00:00Z', content: '' },
+                { id: 2, mediaUrl: '', mediaUrlExpiresAt: '', content: 'text' },
+                { id: 3, mediaUrl: 'https://s3/old-3', mediaUrlExpiresAt: '2026-12-26T09:00:00Z', content: '' }
+            ],
+            meta: {}
+        })
+    )
+    const withSearch = chatReducer(
+        withMessages,
+        searchMessagesSuccess({
+            conversationId: 7,
+            keyword: 'a',
+            items: [
+                { id: 3, mediaUrl: 'https://s3/old-3', mediaUrlExpiresAt: '2026-12-26T09:00:00Z', content: 'a' },
+                { id: 9, mediaUrl: 'https://s3/other', mediaUrlExpiresAt: '2026-12-26T09:00:00Z', content: 'a' }
+            ],
+            meta: { total: 2 }
+        })
+    )
+
+    const updated = chatReducer(
+        withSearch,
+        updateMediaUrls({
+            conversationId: 7,
+            items: [
+                { messageId: 1, mediaUrl: 'https://s3/new-1', mediaUrlExpiresAt: '2026-12-26T10:15:00Z' },
+                { messageId: 3, mediaUrl: 'https://s3/new-3', mediaUrlExpiresAt: '2026-12-26T10:15:00Z' }
+            ]
+        })
+    )
+
+    const items = updated.messagesByConversation[7].items
+    assert.equal(items[0].mediaUrl, 'https://s3/new-1')
+    assert.equal(items[0].mediaUrlExpiresAt, '2026-12-26T10:15:00Z')
+    assert.equal(items[1].mediaUrl, '')
+    assert.equal(items[2].mediaUrl, 'https://s3/new-3')
+    assert.equal(updated.search.results[0].mediaUrl, 'https://s3/new-3')
+    assert.equal(updated.search.results[0].mediaUrlExpiresAt, '2026-12-26T10:15:00Z')
+    assert.equal(updated.search.results[1].mediaUrl, 'https://s3/other')
+})
+
+test('updateMediaUrls leaves unrelated state unchanged', () => {
+    const base = chatReducer(
+        initialChatState,
+        fetchMessagesSuccess({
+            conversationId: 7,
+            items: [{ id: 1, mediaUrl: 'https://s3/old', mediaUrlExpiresAt: '2026-12-26T09:00:00Z' }],
+            meta: {}
+        })
+    )
+
+    const unknownConversation = chatReducer(
+        base,
+        updateMediaUrls({
+            conversationId: 99,
+            items: [{ messageId: 1, mediaUrl: 'https://s3/new', mediaUrlExpiresAt: '2026-12-26T10:15:00Z' }]
+        })
+    )
+    const noMatchingMessage = chatReducer(
+        base,
+        updateMediaUrls({
+            conversationId: 7,
+            items: [{ messageId: 404, mediaUrl: 'https://s3/new', mediaUrlExpiresAt: '2026-12-26T10:15:00Z' }]
+        })
+    )
+
+    assert.equal(unknownConversation, base)
+    assert.equal(noMatchingMessage, base)
+    assert.equal(base.messagesByConversation[7].items[0].mediaUrl, 'https://s3/old')
 })

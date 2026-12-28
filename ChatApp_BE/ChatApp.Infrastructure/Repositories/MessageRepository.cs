@@ -99,6 +99,20 @@ namespace ChatApp.Infrastructure.Repositories
                 .FirstOrDefaultAsync(m => m.ConversationId == conversationId && m.MessageID == messageId);
         }
 
+        public async Task<List<Message>> GetByIdsAsync(long conversationId, IEnumerable<long> messageIds)
+        {
+            var ids = messageIds.Distinct().ToList();
+            if (ids.Count == 0)
+            {
+                return new List<Message>();
+            }
+
+            return await _context.Message
+                .AsNoTracking()
+                .Where(m => m.ConversationId == conversationId && ids.Contains(m.MessageID))
+                .ToListAsync();
+        }
+
         public async Task<List<Message>> GetAroundAsync(
             long conversationId,
             DateTime targetCreatedAt,

@@ -27,5 +27,27 @@ namespace ChatApp.Application.InterfacesService
             long userId,
             long messageId,
             int limit);
+
+        Task<PresignedUploadResponse> GetPresignUpload(
+            long userId,
+            long conversationId,
+            string fileName,
+            string contentType,
+            long fileSize
+        );
+
+        Task<MessageDTO> ConfirmUpload(
+            long userId,
+            long conversationId,
+            ConfirmAndSendMediaMessageRequest request
+        );
+
+        Task<List<RefreshedMediaUrlDTO>> RefreshMediaUrlsAsync(
+            long userId,
+            long conversationId,
+            IEnumerable<long>? messageIds
+        );
+
+
     }
 }

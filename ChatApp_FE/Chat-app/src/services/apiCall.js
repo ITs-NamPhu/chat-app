@@ -75,10 +75,26 @@ const sendMessage = (conversationId, data) => {
     return instance.post(`/api/chat/${conversationId}/messages`, data);
 }
 
+// Xin presigned PUT URL để upload file trực tiếp lên storage.
+const getPresignedUploadUrl = (conversationId, data) => {
+    return instance.post(`/api/chat/${conversationId}/presigned-url`, data);
+}
+
+// Xác nhận file đã upload và tạo tin nhắn media.
+const confirmMediaMessage = (conversationId, data) => {
+    return instance.post(`/api/chat/${conversationId}/media`, data);
+}
+
+// Xin ký lại presigned GET URL cho tin nhắn media sắp/đã hết hạn.
+const refreshMediaUrls = (conversationId, messageIds = []) => {
+    return instance.post(`/api/chat/${conversationId}/messages/media-urls`, { messageIds });
+}
+
 export {
     postLogin, postLogout, postRefreshToken, postRegister,
     getRecentConversations, getConversationSummary,
     searchConversations, createDirectConversation,
     getMessages, sendMessage,
-    searchMessages, getMessagesAround
+    searchMessages, getMessagesAround,
+    getPresignedUploadUrl, confirmMediaMessage, refreshMediaUrls
 };

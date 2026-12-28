@@ -55,6 +55,12 @@ namespace ChatApp.WebApi.Middlewares
                 errorCode = 400;
                 errorMessage = exception.Message;
             }
+            else if (exception is NotSupportedException)
+            {
+                statusCode = (int)HttpStatusCode.BadRequest;
+                errorCode = 400;
+                errorMessage = exception.Message;
+            }
 
             context.Response.StatusCode = statusCode;
 

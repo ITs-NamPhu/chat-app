@@ -11,6 +11,7 @@ namespace ChatApp.Domain.Models
         public string? Content { get; set; }
         public MessageType MessageType { get; set; } = MessageType.Text;
         public string? MediaUrl { get; set; }
+        public string? OriginalFileName { get; set; }
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

@@ -3,30 +3,40 @@ using ChatApp.Application.InterfacesCommon;
 using ChatApp.Domain.InterfacesRepo;
 using ChatApp.Domain.Models;
 using ChatApp.Application.InterfacesService;
+using ChatApp.Application.Share;
+using ChatApp.Domain.Enums;
+using System.Net;
 
 namespace ChatApp.Application.Features
 {
     public class MessageService : IMessageService
     {
         private const int MaxLimit = 50;
+        private const int MaxMediaUrlRefreshBatch = 100;
+        private static readonly TimeSpan PresignedUploadExpiry = TimeSpan.FromMinutes(15);
+        private static readonly TimeSpan MediaUrlExpiry = TimeSpan.FromMinutes(15);
 
         private readonly IConversation _conversationRepository;
         private readonly IMessageRepo _messageRepository;
         private readonly IMessageMapper _mapper;
         private readonly IChatHub _chatHub;
         private readonly IUnreadCountCache _unreadCountCache;
+
+        private readonly IFileStorageService _fileStoreageService;
         public MessageService(
             IConversation conversationRepository,
             IMessageRepo messageRepository,
             IMessageMapper mapper,
             IChatHub chatHub,
-            IUnreadCountCache unreadCountCache)
+            IUnreadCountCache unreadCountCache,
+            IFileStorageService fileStorageService)
         {
             _conversationRepository = conversationRepository;
             _messageRepository = messageRepository;
             _mapper = mapper;
             _chatHub = chatHub;
             _unreadCountCache = unreadCountCache;
+            _fileStoreageService = fileStorageService;
         }
 
         public async Task<MessageDTO> SendMessageAsync(long conversationId, MessageDTO message)
@@ -42,25 +52,10 @@ namespace ChatApp.Application.Features
             message.ConversationId = conversationId;
             message.Content = content;
             var entity = _mapper.ToMessageEntity(message);
+            entity.MessageType = MessageType.Text;
             entity.CreatedAt = DateTime.UtcNow;
 
-            var savedMessage = await _messageRepository.AddMessageAsync(entity);
-
-            var savedDto = _mapper.ToMessageDTO(savedMessage);
-
-            // lấy danh sách user trong conversation (có thể 1 hoặc nhiều) để broadcast
-            var receiverIds = await _conversationRepository.getUserofConversation(conversationId);
-
-            // tăng read unread count
-            foreach (var receiverId in receiverIds.Where(id => id != message.SenderId))
-            {
-                await _unreadCountCache.IncrementAsync(receiverId, conversationId);
-            }
-
-            // Broadcast qua SignalR
-            await _chatHub.SendMessage(receiverIds, savedDto);
-
-            return savedDto;
+            return await FinalizeAndBroadcastAsync(conversationId, message.SenderId, entity);
         }
 
         public async Task<MessagePageResultDTO> GetMessagesAsync(
@@ -116,12 +111,14 @@ namespace ChatApp.Application.Features
             var olderCursor = !isNewer && hasMore ? page[^1] : null;
             var newerCursor = isNewer && hasMore ? page[0] : null;
 
-            return _mapper.ToPageResultDTO(
+            var result = _mapper.ToPageResultDTO(
                 page,
                 !isNewer && hasMore,
                 olderCursor,
                 isNewer && hasMore,
                 newerCursor);
+            ResolveMediaUrls(result.Items);
+            return result;
         }
 
         public async Task<MessageSearchPageResultDTO> SearchMessagesAsync(
@@ -162,7 +159,9 @@ namespace ChatApp.Application.Features
             var lastItem = hasMore ? page[^1] : null;
             var total = await _messageRepository.CountSearchAsync(conversationId, normalized);
 
-            return _mapper.ToSearchPageResultDTO(page, hasMore, lastItem, total);
+            var result = _mapper.ToSearchPageResultDTO(page, hasMore, lastItem, total);
+            ResolveMediaUrls(result.Items);
+            return result;
         }
 
         public async Task<MessageAroundResultDTO> GetMessagesAroundAsync(
@@ -218,13 +217,213 @@ namespace ChatApp.Application.Features
             var newest = window.FirstOrDefault();
             var oldest = window.LastOrDefault();
 
-            return _mapper.ToAroundResultDTO(
+            var result = _mapper.ToAroundResultDTO(
                 window,
                 hasMoreOlder,
                 oldest,
                 hasMoreNewer,
                 newest,
                 target.MessageID);
+            ResolveMediaUrls(result.Items);
+            return result;
+        }
+
+        public async Task<PresignedUploadResponse> GetPresignUpload(
+            long userId,
+            long conversationId,
+            string fileName,
+            string contentType,
+            long fileSize
+        )
+        {
+            await EnsureMemberAsync(conversationId, userId);
+
+            var (normalizedType, ext) = MediaValidationRules.Validate(contentType, fileSize);
+            var objectKey = $"temp/chat/{conversationId}/{userId}/{Guid.NewGuid():N}{ext}";
+            var uploadUrl = _fileStoreageService.CreateUploadPresignedUrl(
+                objectKey,
+                normalizedType,
+                PresignedUploadExpiry);
+
+            return new PresignedUploadResponse
+            {
+                UploadUrl = uploadUrl,
+                ObjectKey = objectKey
+            };
+        }
+
+        public async Task<MessageDTO> ConfirmUpload(
+            long userId,
+            long conversationId,
+            ConfirmAndSendMediaMessageRequest request
+        )
+        {
+            await EnsureMemberAsync(conversationId, userId);
+
+            if (string.IsNullOrWhiteSpace(request.ObjectKey))
+            {
+                throw new ArgumentException("ObjectKey không được để trống.");
+            }
+
+            var expectedPrefix = $"temp/chat/{conversationId}/{userId}/";
+            if (!request.ObjectKey.StartsWith(expectedPrefix, StringComparison.Ordinal)
+                || request.ObjectKey.Contains("..")
+                || request.ObjectKey.Length <= expectedPrefix.Length)
+            {
+                throw new ArgumentException("ObjectKey không hợp lệ hoặc không thuộc quyền sở hữu.");
+            }
+
+            var originalFileName = (request.OriginalFileName ?? string.Empty).Trim();
+            if (originalFileName.Length > 255)
+            {
+                throw new ArgumentException("Tên file vượt quá độ dài cho phép.");
+            }
+
+            if (!TryParseMediaType(request.MediaType, out var mediaType))
+            {
+                throw new ArgumentException("Loại media không hợp lệ.");
+            }
+
+            var (normalizedContentType, normalizedExtension) =
+                MediaValidationRules.Validate(request.ContentType, request.FileSize);
+            var expectedMediaType = normalizedContentType.StartsWith("image/", StringComparison.Ordinal)
+                ? MessageType.Image
+                : normalizedContentType.StartsWith("video/", StringComparison.Ordinal)
+                    ? MessageType.Video
+                    : MessageType.File;
+            if (mediaType != expectedMediaType)
+            {
+                throw new ArgumentException("Loại media không khớp với Content-Type.");
+            }
+
+            var fileName = request.ObjectKey[expectedPrefix.Length..];
+            if (fileName.Contains('/')
+                || fileName.Length <= normalizedExtension.Length
+                || !fileName.EndsWith(normalizedExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("Phần mở rộng của ObjectKey không khớp với Content-Type.");
+            }
+
+            if (!await _fileStoreageService.ExistsAsync(request.ObjectKey))
+            {
+                throw new KeyNotFoundException("File chưa tồn tại trên storage, vui lòng upload lại.");
+            }
+
+            var actualSize = await _fileStoreageService.GetSizeAsync(request.ObjectKey);
+            try
+            {
+                MediaValidationRules.Validate(request.ContentType, actualSize);
+            }
+            catch (ArgumentException)
+            {
+                await _fileStoreageService.DeleteAsync(request.ObjectKey);
+                throw;
+            }
+
+            var destinationFolder = $"chat/{conversationId}/{mediaType.ToString().ToLowerInvariant()}";
+            var finalKey = await _fileStoreageService.MoveFromTempAsync(request.ObjectKey, destinationFolder);
+
+            var entity = new Message
+            {
+                ConversationId = conversationId,
+                SenderId = userId,
+                Content = string.IsNullOrWhiteSpace(request.Caption) ? null : request.Caption.Trim(),
+                MessageType = mediaType,
+                MediaUrl = finalKey,
+                OriginalFileName = originalFileName,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            return await FinalizeAndBroadcastAsync(conversationId, userId, entity);
+        }
+
+        public async Task<List<RefreshedMediaUrlDTO>> RefreshMediaUrlsAsync(
+            long userId,
+            long conversationId,
+            IEnumerable<long>? messageIds)
+        {
+            await EnsureMemberAsync(conversationId, userId);
+
+            var ids = (messageIds ?? Enumerable.Empty<long>())
+                .Where(id => id > 0)
+                .Distinct()
+                .ToList();
+            if (ids.Count == 0)
+            {
+                return new List<RefreshedMediaUrlDTO>();
+            }
+
+            if (ids.Count > MaxMediaUrlRefreshBatch)
+            {
+                throw new ArgumentException($"Tối đa {MaxMediaUrlRefreshBatch} tin nhắn mỗi lần làm mới URL.");
+            }
+
+            var messages = await _messageRepository.GetByIdsAsync(conversationId, ids);
+            var expiresAt = DateTime.UtcNow.Add(MediaUrlExpiry);
+
+            return messages
+                .Where(message => !string.IsNullOrWhiteSpace(message.MediaUrl))
+                .Select(message => new RefreshedMediaUrlDTO
+                {
+                    MessageId = message.MessageID,
+                    MediaUrl = _fileStoreageService.CreateDownloadPresignedUrl(message.MediaUrl!, MediaUrlExpiry),
+                    ExpiresAt = expiresAt
+                })
+                .ToList();
+        }
+
+        private async Task<MessageDTO> FinalizeAndBroadcastAsync(long conversationId, long senderId, Message entity)
+        {
+            var savedMessage = await _messageRepository.AddMessageAsync(entity);
+
+            var savedDto = _mapper.ToMessageDTO(savedMessage);
+            ResolveMediaUrls(new[] { savedDto });
+
+            // lấy danh sách user trong conversation (có thể 1 hoặc nhiều) để broadcast
+            var receiverIds = await _conversationRepository.getUserofConversation(conversationId);
+
+            // tăng read unread count
+            foreach (var receiverId in receiverIds.Where(id => id != senderId))
+            {
+                await _unreadCountCache.IncrementAsync(receiverId, conversationId);
+            }
+
+            // Broadcast qua SignalR
+            await _chatHub.SendMessage(receiverIds, savedDto);
+
+            return savedDto;
+        }
+
+        private static bool TryParseMediaType(string? value, out MessageType mediaType)
+        {
+            switch (value?.Trim().ToLowerInvariant())
+            {
+                case "image":
+                    mediaType = MessageType.Image;
+                    return true;
+                case "video":
+                    mediaType = MessageType.Video;
+                    return true;
+                case "file":
+                    mediaType = MessageType.File;
+                    return true;
+                default:
+                    mediaType = MessageType.Text;
+                    return false;
+            }
+        }
+
+        private void ResolveMediaUrls(IEnumerable<MessageDTO> messages)
+        {
+            var expiresAt = DateTime.UtcNow.Add(MediaUrlExpiry);
+            foreach (var dto in messages)
+            {
+                if (!string.IsNullOrWhiteSpace(dto.MediaUrl))
+                {
+                    dto.MediaUrl = _fileStoreageService.CreateDownloadPresignedUrl(dto.MediaUrl!, MediaUrlExpiry);
+                    dto.MediaUrlExpiresAt = expiresAt;
+                }
+            }
         }
 
         // đưa vào share 2 func dưới
