@@ -11,6 +11,7 @@ export const FETCH_MESSAGES_SUCCESS = 'FETCH_MESSAGES_SUCCESS';
 export const FETCH_MESSAGES_ERROR = 'FETCH_MESSAGES_ERROR';
 
 export const RECEIVE_MESSAGE = 'RECEIVE_MESSAGE';
+export const UPDATE_MEDIA_URLS = 'UPDATE_MEDIA_URLS';
 
 export const SEND_MESSAGE_START = 'SEND_MESSAGE_START';
 export const SEND_MESSAGE_SUCCESS = 'SEND_MESSAGE_SUCCESS';
@@ -70,6 +71,12 @@ export const fetchMessagesError = ({ conversationId, error }) => ({
 export const receiveMessage = ({ message }) => ({
     type: RECEIVE_MESSAGE,
     payload: { message }
+});
+
+// Cập nhật presigned URL media mới sau khi ký lại.
+export const updateMediaUrls = ({ conversationId, items = [] }) => ({
+    type: UPDATE_MEDIA_URLS,
+    payload: { conversationId, items }
 });
 
 export const sendMessageStart = () => ({ type: SEND_MESSAGE_START });

@@ -244,6 +244,55 @@ public class MessageRepositoryTests : IDisposable
 
         Assert.Equal(new[] { "m4", "m3", "m2", "m1" }, result.Select(m => m.Content));
     }
+
+    [Fact]
+    public async Task GetByIdsAsync_returns_only_requested_messages_in_conversation()
+    {
+        var baseTime = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
+        var (conversation, otherConversation, user) = await SeedConversationsAsync(baseTime);
+        var first = new Message
+        {
+            ConversationId = conversation.ConversationID,
+            SenderId = user.UserID,
+            Content = "in-1",
+            MediaUrl = "chat/1/image/a.png",
+            CreatedAt = baseTime
+        };
+        var second = new Message
+        {
+            ConversationId = conversation.ConversationID,
+            SenderId = user.UserID,
+            Content = "in-2",
+            MediaUrl = "chat/1/image/b.png",
+            CreatedAt = baseTime.AddMinutes(-1)
+        };
+        var notRequested = new Message
+        {
+            ConversationId = conversation.ConversationID,
+            SenderId = user.UserID,
+            Content = "not-requested",
+            CreatedAt = baseTime.AddMinutes(-2)
+        };
+        var otherConversationMessage = new Message
+        {
+            ConversationId = otherConversation.ConversationID,
+            SenderId = user.UserID,
+            Content = "other",
+            MediaUrl = "chat/2/image/c.png",
+            CreatedAt = baseTime.AddMinutes(1)
+        };
+        _context.Message.AddRange(first, second, notRequested, otherConversationMessage);
+        await _context.SaveChangesAsync();
+
+        var result = await _repository.GetByIdsAsync(
+            conversation.ConversationID,
+            new[] { first.MessageID, second.MessageID, otherConversationMessage.MessageID, 999999 });
+
+        Assert.Equal(
+            new[] { first.MessageID, second.MessageID }.OrderBy(id => id),
+            result.Select(m => m.MessageID).OrderBy(id => id));
+        Assert.All(result, m => Assert.Null(m.User));
+    }
 }
 
 

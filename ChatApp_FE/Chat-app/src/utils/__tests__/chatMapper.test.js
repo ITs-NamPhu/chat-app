@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { toConversationVM, toMessageVM, orderMessagesForDisplay } from '../chatMapper.js'
+import { toConversationVM, toMessageVM, orderMessagesForDisplay, mediaKindFromFileName } from '../chatMapper.js'
 
 test('toMessageVM marks own messages using string user id from redux', () => {
     const vm = toMessageVM(
@@ -69,4 +69,69 @@ test('orderMessagesForDisplay converts newest-first api order to oldest-first', 
     const ordered = orderMessagesForDisplay([{ id: 3 }, { id: 2 }, { id: 1 }])
 
     assert.deepEqual(ordered.map((message) => message.id), [1, 2, 3])
+})
+
+test('toMessageVM maps media fields and classifies media kind', () => {
+    const image = toMessageVM(
+        {
+            id: 4,
+            senderId: 7,
+            content: '',
+            mediaUrl: 'https://s3.local/chat/1/image/a.png?X-Amz-Signature=abc',
+            originalFileName: 'photo.png',
+            timestamp: '2026-01-02T03:04:05Z'
+        },
+        '42'
+    )
+    const video = toMessageVM(
+        {
+            id: 5,
+            senderId: 7,
+            content: null,
+            mediaUrl: 'https://s3.local/chat/1/video/b.mp4?X-Amz-Signature=abc',
+            originalFileName: 'clip.mp4',
+            timestamp: '2026-01-02T03:04:05Z'
+        },
+        '42'
+    )
+
+    assert.equal(image.mediaUrl, 'https://s3.local/chat/1/image/a.png?X-Amz-Signature=abc')
+    assert.equal(image.mediaUrlExpiresAt, '')
+    assert.equal(image.originalFileName, 'photo.png')
+    assert.equal(image.mediaKind, 'image')
+    assert.equal(video.mediaKind, 'video')
+})
+
+test('toMessageVM maps media URL expiry when the backend provides it', () => {
+    const image = toMessageVM(
+        {
+            id: 4,
+            senderId: 7,
+            content: '',
+            mediaUrl: 'https://s3.local/chat/1/image/a.png?X-Amz-Signature=abc',
+            mediaUrlExpiresAt: '2026-12-26T10:15:00Z',
+            originalFileName: 'photo.png',
+            timestamp: '2026-12-26T10:00:00Z'
+        },
+        '42'
+    )
+
+    assert.equal(image.mediaUrlExpiresAt, '2026-12-26T10:15:00Z')
+})
+
+test('toMessageVM leaves media fields empty for text messages', () => {
+    const vm = toMessageVM(
+        { id: 6, senderId: 7, content: 'hello', timestamp: '2026-01-02T03:04:05Z' },
+        '42'
+    )
+
+    assert.equal(vm.mediaUrl, '')
+    assert.equal(vm.originalFileName, '')
+    assert.equal(vm.mediaKind, '')
+})
+
+test('mediaKindFromFileName falls back to file for unknown extensions', () => {
+    assert.equal(mediaKindFromFileName('report.pdf'), 'file')
+    assert.equal(mediaKindFromFileName(''), 'file')
+    assert.equal(mediaKindFromFileName('https://s3.local/a.webp?x=1'), 'image')
 })

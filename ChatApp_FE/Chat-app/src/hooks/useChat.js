@@ -13,6 +13,7 @@ import {
     sendMessageError,
     sendMessageStart,
     sendMessageSuccess,
+    updateMediaUrls,
     searchMessagesStart,
     searchMessagesSuccess,
     searchMessagesError,
@@ -31,10 +32,14 @@ import {
     searchMessages as searchMessagesApi,
     getMessagesAround as getMessagesAroundApi,
     searchConversations as searchConversationsApi,
-    createDirectConversation as createDirectConversationApi
+    createDirectConversation as createDirectConversationApi,
+    getPresignedUploadUrl,
+    confirmMediaMessage,
+    refreshMediaUrls as refreshMediaUrlsApi
 } from '../services/apiCall';
 import { orderMessagesForDisplay, toConversationVM, toMessageVM, toSearchConversationVM } from '../utils/chatMapper';
 import { createInFlightGuard } from '../utils/inFlightGuard';
+import { resolveContentType, resolveMediaType, uploadFileToPresignedUrl } from '../utils/mediaUpload';
 
 export const CONVERSATION_PAGE_SIZE = 10;
 const MESSAGE_PAGE_SIZE = 20;
@@ -176,6 +181,85 @@ const useChat = () => {
 
         return outcome.skipped ? null : outcome.value;
     }, [dispatch, currentUserId]);
+
+    // Gửi file đính kèm: xin presigned URL -> PUT file lên storage -> xác nhận tạo tin nhắn media.
+    const sendMediaMessage = useCallback(async (conversationId, file, caption = '') => {
+        if (!file) return null;
+
+        const contentType = resolveContentType(file);
+        const mediaType = resolveMediaType(contentType);
+        if (!mediaType) {
+            dispatch(sendMessageError('Định dạng file không được hỗ trợ.'));
+            return null;
+        }
+
+        const outcome = await chatRequestGuard.run(`send:${conversationId}`, async () => {
+            dispatch(sendMessageStart());
+            try {
+                const presignRes = await getPresignedUploadUrl(conversationId, {
+                    fileName: file.name,
+                    contentType,
+                    fileSize: file.size
+                });
+                const uploadInfo = presignRes?.dt;
+                if (presignRes?.ec !== 0 || !uploadInfo?.uploadUrl || !uploadInfo?.objectKey) {
+                    dispatch(sendMessageError(errorText(presignRes, 'Không xin được URL tải file lên.')));
+                    return null;
+                }
+
+                await uploadFileToPresignedUrl(uploadInfo.uploadUrl, file, contentType);
+
+                const res = await confirmMediaMessage(conversationId, {
+                    objectKey: uploadInfo.objectKey,
+                    originalFileName: file.name,
+                    contentType,
+                    fileSize: file.size,
+                    mediaType,
+                    caption: caption || null
+                });
+                const dto = res?.dt && res.dt.id != null ? res.dt : null;
+                if (res?.ec !== 0 || !dto) {
+                    dispatch(sendMessageError(errorText(res, 'Không gửi được file đính kèm.')));
+                    return null;
+                }
+
+                const message = toMessageVM(dto, currentUserId);
+                dispatch(sendMessageSuccess({ conversationId, message }));
+                return message;
+            } catch (error) {
+                dispatch(sendMessageError(error?.message || 'Không gửi được file đính kèm.'));
+                return null;
+            }
+        });
+
+        return outcome.skipped ? null : outcome.value;
+    }, [dispatch, currentUserId]);
+
+    // Xin ký lại presigned GET URL cho các tin nhắn media sắp/đã hết hạn.
+    const refreshMediaUrls = useCallback(async (conversationId, messageIds = []) => {
+        const ids = [...new Set(messageIds)].filter((id) => id != null);
+        if (conversationId == null || ids.length === 0) return [];
+
+        try {
+            const res = await refreshMediaUrlsApi(conversationId, ids);
+            if (res?.ec !== 0) return [];
+
+            const items = (res.dt || [])
+                .filter((item) => item?.messageId != null && item.mediaUrl)
+                .map((item) => ({
+                    messageId: item.messageId,
+                    mediaUrl: item.mediaUrl,
+                    mediaUrlExpiresAt: item.expiresAt ?? ''
+                }));
+
+            if (items.length > 0) {
+                dispatch(updateMediaUrls({ conversationId, items }));
+            }
+            return items;
+        } catch {
+            return [];
+        }
+    }, [dispatch]);
 
     // Tìm kiếm hội thoại theo filter (gọi khi nhấn Enter).
     const searchConversations = useCallback(async (keyword, filter) => {
@@ -361,6 +445,8 @@ const useChat = () => {
         loadMessages,
         openConversation,
         sendMessage,
+        sendMediaMessage,
+        refreshMediaUrls,
         searchConversations,
         clearConversationSearch,
         openSearchedConversation,

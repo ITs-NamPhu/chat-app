@@ -18,7 +18,7 @@ namespace ChatApp.WebApi.Controllers
         }
 
         [HttpPut("{userId}")]
-        public async Task<IActionResult> UpdateUser([FromRoute] long userId, [FromForm] UserUpdateRequestDTO userDto)
+        public async Task<IActionResult> UpdateUser([FromRoute] long userId, [FromBody] UserUpdateRequestDTO userDto)
         {
             long userIdFromToken = GetUserIdFromToken();
 
@@ -28,6 +28,20 @@ namespace ChatApp.WebApi.Controllers
             }
 
             var updatedUser = await _userService.UpdateUserAsync(userIdFromToken, userDto);
+            return Ok(updatedUser);
+        }
+
+        [HttpPut("{userId}/avatar")]
+        public async Task<IActionResult> UpdateUserAvatar([FromRoute] long userId, [FromForm] UserAvatarUpdateRequestDTO avatarDto)
+        {
+            long userIdFromToken = GetUserIdFromToken();
+
+            if (userIdFromToken != userId)
+            {
+                return Unauthorized($"Bạn không có quyền cập nhật thông tin {userId} này.");
+            }
+
+            var updatedUser = await _userService.UpdateUserAvatarAsync(userIdFromToken, avatarDto);
             return Ok(updatedUser);
         }
 

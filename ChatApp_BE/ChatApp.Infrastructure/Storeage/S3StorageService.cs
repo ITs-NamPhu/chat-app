@@ -1,4 +1,5 @@
-﻿using Amazon.S3;
+﻿using Amazon;
+using Amazon.S3;
 using Amazon.S3.Model;
 using ChatApp.Application.InterfacesCommon;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +12,11 @@ namespace ChatApp.Infrastructure.Storeage
         private readonly IAmazonS3 _s3Client;
         private readonly AwsS3Options _options;
 
+        static S3StorageService()
+        {
+            AWSConfigsS3.UseSignatureVersion4 = true;
+        }
+
         public S3StorageService(IAmazonS3 s3Client, IOptions<AwsS3Options> options)
         {
             _s3Client = s3Client;
@@ -20,12 +26,12 @@ namespace ChatApp.Infrastructure.Storeage
         public async Task<string> SaveAvatarAsync(IFormFile file, CancellationToken ct = default)
         {
             var extension = Path.GetExtension(file.FileName);
-            var key = $"avatars/{Guid.NewGuid():N}{extension}";
+            var objectKey = $"avatars/{Guid.NewGuid():N}{extension}";
 
             await using var stream = file.OpenReadStream();
-            await UploadAsync(key, stream, string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType, ct);
+            await UploadAsync(objectKey, stream, string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType, ct);
 
-            return key;
+            return objectKey;
         }
 
         public async Task UploadAsync(string key, Stream content, string contentType, CancellationToken ct = default)
@@ -69,7 +75,7 @@ namespace ChatApp.Infrastructure.Storeage
                 BucketName = _options.BucketName,
                 Key = key,
                 Expires = DateTime.UtcNow.Add(expiresIn),
-                Protocol = Protocol.HTTPS,
+                Protocol = ResolveProtocol(),
                 Verb = HttpVerb.GET
             };
 
@@ -84,12 +90,66 @@ namespace ChatApp.Infrastructure.Storeage
                 BucketName = _options.BucketName,
                 Key = key,
                 Expires = DateTime.UtcNow.Add(expiresIn),
-                Protocol = Protocol.HTTPS,
+                Protocol = ResolveProtocol(),
                 Verb = HttpVerb.PUT,
                 ContentType = contentType
             };
 
             return _s3Client.GetPreSignedURL(request);
         }
+
+        private Protocol ResolveProtocol()
+        {
+            return _options.ServiceURL.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                ? Protocol.HTTP
+                : Protocol.HTTPS;
+        }
+        public async Task<bool> ExistsAsync(string objectKey, CancellationToken ct = default)
+        {
+            try
+            {
+                await _s3Client.GetObjectMetadataAsync(_options.BucketName, objectKey.TrimStart('/'), ct);
+                return true;
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound
+                || string.Equals(ex.ErrorCode, "NoSuchKey", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        public async Task<long> GetSizeAsync(string objectKey, CancellationToken ct = default)
+        {
+            var meta = await _s3Client.GetObjectMetadataAsync(_options.BucketName, objectKey.TrimStart('/'), ct);
+            return meta.ContentLength;
+        }
+
+        public async Task<string> MoveFromTempAsync(
+            string tempObjectKey,
+            string destinationFolder,
+            CancellationToken ct = default)
+        {
+            var cleanTempKey = tempObjectKey.TrimStart('/');
+            var fileName = Path.GetFileName(cleanTempKey);
+            var destKey = $"{destinationFolder.Trim('/')}/{fileName}";
+
+            await _s3Client.CopyObjectAsync(new CopyObjectRequest
+            {
+                SourceBucket = _options.BucketName,
+                SourceKey = cleanTempKey,
+                DestinationBucket = _options.BucketName,
+                DestinationKey = destKey
+            }, ct);
+
+            await _s3Client.DeleteObjectAsync(_options.BucketName, cleanTempKey, ct);
+            return destKey;
+        }
+
+        public async Task<bool> DeleteAsync(string objectKey, CancellationToken ct = default)
+        {
+            await _s3Client.DeleteObjectAsync(_options.BucketName, objectKey.TrimStart('/'), ct);
+            return true;
+        }
+
     }
 }

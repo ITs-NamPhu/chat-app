@@ -15,6 +15,8 @@ const ChatPage = () => {
         loadMessages,
         openConversation,
         sendMessage,
+        sendMediaMessage,
+        refreshMediaUrls,
         searchConversations,
         clearConversationSearch,
         openSearchedConversation,
@@ -67,6 +69,11 @@ const ChatPage = () => {
     const handleSendMessage = (text) => {
         if (!activeConversation) return null;
         return sendMessage(activeConversation.id, text);
+    };
+
+    const handleSendMedia = (file) => {
+        if (!activeConversation) return null;
+        return sendMediaMessage(activeConversation.id, file);
     };
 
     const handleLoadOlder = () => {
@@ -171,6 +178,8 @@ const ChatPage = () => {
                     typingText=""
                     searchState={search}
                     onSendMessage={handleSendMessage}
+                    onSendMedia={handleSendMedia}
+                    onRefreshMediaUrls={refreshMediaUrls}
                     onLoadOlder={handleLoadOlder}
                     onLoadNewer={handleLoadNewer}
                     onSearchMessages={handleSearchMessages}

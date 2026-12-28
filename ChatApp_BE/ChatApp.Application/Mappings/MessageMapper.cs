@@ -26,6 +26,8 @@ namespace ChatApp.Application.Mappings
                 SenderId = message.SenderId,
                 SenderName = message.User?.FullName,
                 SenderAvatarUrl = UserAvatarHelper.GetUserAvatarUrl(message.User?.AvatarUrl),
+                MediaUrl = message.MediaUrl,
+                OriginalFileName = message.OriginalFileName,
                 Content = message.Content ?? string.Empty,
                 Timestamp = message.CreatedAt
             };

@@ -22,17 +22,39 @@ export const formatTime = (value) => {
 
 export const orderMessagesForDisplay = (items = []) => [...items].reverse();
 
-export const toMessageVM = (dto = {}, currentUserId) => ({
-    id: dto.id,
-    conversationId: dto.conversationId,
-    senderName: dto.senderName,
-    senderAvatarUrl: resolveAvatarUrl(dto.senderAvatarUrl),
-    senderId: dto.senderId,
-    content: dto.content ?? '',
-    timestamp: dto.timestamp,
-    timeLabel: formatTime(dto.timestamp),
-    me: Number(dto.senderId) === Number(currentUserId)
-});
+const IMAGE_EXTENSIONS = /\.(jpe?g|png|gif|webp)$/i;
+const VIDEO_EXTENSIONS = /\.(mp4|webm|mov)$/i;
+
+// Phân loại media để render: ảnh, video hay file khác.
+export const mediaKindFromFileName = (fileName = '') => {
+    const name = String(fileName ?? '').split('?')[0];
+    if (IMAGE_EXTENSIONS.test(name)) return 'image';
+    if (VIDEO_EXTENSIONS.test(name)) return 'video';
+    return 'file';
+};
+
+export const toMessageVM = (dto = {}, currentUserId) => {
+    const mediaUrl = dto.mediaUrl ?? '';
+    const originalFileName = dto.originalFileName ?? '';
+
+    return {
+        id: dto.id,
+        conversationId: dto.conversationId,
+        senderName: dto.senderName,
+        senderAvatarUrl: resolveAvatarUrl(dto.senderAvatarUrl),
+        senderId: dto.senderId,
+        content: dto.content ?? '',
+        mediaUrl,
+        mediaUrlExpiresAt: dto.mediaUrlExpiresAt ?? '',
+        originalFileName,
+        mediaKind: mediaUrl
+            ? mediaKindFromFileName(originalFileName || mediaUrl)
+            : '',
+        timestamp: dto.timestamp,
+        timeLabel: formatTime(dto.timestamp),
+        me: Number(dto.senderId) === Number(currentUserId)
+    };
+};
 
 export const toConversationVM = (dto = {}) => ({
     id: dto.id,

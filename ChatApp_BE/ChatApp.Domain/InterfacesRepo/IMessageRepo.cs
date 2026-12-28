@@ -23,6 +23,8 @@ namespace ChatApp.Domain.InterfacesRepo
 
         Task<Message?> GetByIdAsync(long conversationId, long messageId);
 
+        Task<List<Message>> GetByIdsAsync(long conversationId, IEnumerable<long> messageIds);
+
         Task<List<Message>> GetAroundAsync(
             long conversationId,
             DateTime targetCreatedAt,

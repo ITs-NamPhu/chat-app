@@ -7,6 +7,7 @@ import {
     FETCH_RECENT_START,
     FETCH_RECENT_SUCCESS,
     RECEIVE_MESSAGE,
+    UPDATE_MEDIA_URLS,
     RESET_CHAT,
     SELECT_CONVERSATION,
     SEND_MESSAGE_ERROR,
@@ -238,6 +239,76 @@ const chatReducer = (state = initialChatState, action) => {
                     updated,
                     ...state.conversations.filter((conversation) => conversation.id !== conversationId)
                 ])
+            };
+        }
+
+        case UPDATE_MEDIA_URLS: {
+            const { conversationId, items = [] } = action.payload;
+            const updates = new Map();
+            items.forEach((item) => {
+                if (item && item.messageId != null && item.mediaUrl) {
+                    updates.set(item.messageId, {
+                        mediaUrl: item.mediaUrl,
+                        mediaUrlExpiresAt: item.mediaUrlExpiresAt ?? ''
+                    });
+                }
+            });
+            if (updates.size === 0) {
+                return state;
+            }
+
+            const applyUpdates = (list) => {
+                if (!Array.isArray(list) || list.length === 0) {
+                    return list;
+                }
+                let changed = false;
+                const next = list.map((message) => {
+                    const update = updates.get(message.id);
+                    if (!update) {
+                        return message;
+                    }
+                    if (
+                        message.mediaUrl === update.mediaUrl &&
+                        (message.mediaUrlExpiresAt ?? '') === update.mediaUrlExpiresAt
+                    ) {
+                        return message;
+                    }
+                    changed = true;
+                    return {
+                        ...message,
+                        mediaUrl: update.mediaUrl,
+                        mediaUrlExpiresAt: update.mediaUrlExpiresAt
+                    };
+                });
+                return changed ? next : list;
+            };
+
+            const slice = state.messagesByConversation[conversationId];
+            const nextItems = slice ? applyUpdates(slice.items) : null;
+            const nextSearchResults = state.search?.conversationId === conversationId
+                ? applyUpdates(state.search.results)
+                : null;
+
+            const itemsChanged = Boolean(slice) && nextItems !== slice.items;
+            const searchChanged = nextSearchResults != null && nextSearchResults !== state.search.results;
+            if (!itemsChanged && !searchChanged) {
+                return state;
+            }
+
+            return {
+                ...state,
+                messagesByConversation: itemsChanged
+                    ? {
+                        ...state.messagesByConversation,
+                        [conversationId]: {
+                            ...slice,
+                            items: nextItems
+                        }
+                    }
+                    : state.messagesByConversation,
+                search: searchChanged
+                    ? { ...state.search, results: nextSearchResults }
+                    : state.search
             };
         }
 
