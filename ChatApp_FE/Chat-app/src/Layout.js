@@ -3,6 +3,7 @@ import Register from './components/Auth/Regis/Regis'
 import IndexAuth from './components/Auth/IndexAuth'
 import MainLayout from './components/User'
 import ChatPage from './components/User/Chat/ChatPage/ChatPage'
+import Profile from './components/User/Profile/Profile'
 
 import { Suspense } from 'react'
 import { Navigate, Routes, Route } from 'react-router-dom'
@@ -28,6 +29,7 @@ const Layout = () => {
                 >
                     <Route path="/" element={<Navigate to="/chat" replace />} />
                     <Route path="/chat" element={<ChatPage />} />
+                    <Route path="/profile" element={<Profile />} />
                 </Route>
 
                 <Route element={<IndexAuth />}>

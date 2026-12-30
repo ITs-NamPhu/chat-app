@@ -67,8 +67,12 @@ const Sidebar = () => {
             return;
         }
 
+        if (action === 'account') {
+            navigate('/profile');
+            return;
+        }
+
         const labels = {
-            account: 'Thông tin tài khoản',
             settings: 'Cài đặt',
             data: 'Dữ liệu',
             language: 'Ngôn ngữ',
@@ -83,12 +87,20 @@ const Sidebar = () => {
 
     return (
         <aside className="nav" ref={navRef}>
-            <img
-                className="avatar"
-                src={resolveAvatarUrl(avatarUrl)}
-                alt={fullName || 'Tài khoản'}
-                title={fullName || 'Tài khoản'}
-            />
+            <button
+                type="button"
+                className="avatar-btn"
+                onClick={() => navigate('/profile')}
+                title={fullName || 'Trang cá nhân'}
+                aria-label="Trang cá nhân"
+            >
+                <img
+                    className="avatar"
+                    src={resolveAvatarUrl(avatarUrl)}
+                    alt={fullName || 'Tài khoản'}
+                    title={fullName || 'Tài khoản'}
+                />
+            </button>
             <NavLink to="/chat" className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`} title="Tin nhắn">
                 💬
             </NavLink>

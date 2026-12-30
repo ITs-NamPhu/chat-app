@@ -2,6 +2,7 @@ import {
     Fetch_user_login_success,
     User_logout_success,
     User_refreshToken_success,
+    User_update_profile_success,
 } from "../action/userAction.js";
 import { accessTokenFrom, refreshTokenFrom } from "../../utils/authTokens.js";
 
@@ -60,6 +61,17 @@ const userReducer = (state = init_state, action) => {
                     fullName: dt?.fullName ?? state.account.fullName,
                     avatarUrl: dt?.avatarUrl ?? state.account.avatarUrl,
                     roleName: dt?.systemRole ?? state.account.roleName,
+                }
+            };
+        }
+        case User_update_profile_success: {
+            const dt = action?.payload?.dt ?? {};
+            return {
+                ...state,
+                account: {
+                    ...state.account,
+                    fullName: dt.fullName ?? state.account.fullName,
+                    avatarUrl: dt.avatarUrl ?? state.account.avatarUrl,
                 }
             };
         }

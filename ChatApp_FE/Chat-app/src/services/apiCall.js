@@ -90,11 +90,26 @@ const refreshMediaUrls = (conversationId, messageIds = []) => {
     return instance.post(`/api/chat/${conversationId}/messages/media-urls`, { messageIds });
 }
 
+const getUserProfile = (userId) => {
+    return instance.get(`/api/v1/user/${userId}`);
+}
+
+const updateUserProfile = (userId, data) => {
+    return instance.put(`/api/v1/user/${userId}`, data);
+}
+
+const updateUserAvatar = (userId, file) => {
+    const formData = new FormData();
+    formData.append('Avatar', file);
+    return instance.put(`/api/v1/user/${userId}/avatar`, formData);
+}
+
 export {
     postLogin, postLogout, postRefreshToken, postRegister,
     getRecentConversations, getConversationSummary,
     searchConversations, createDirectConversation,
     getMessages, sendMessage,
     searchMessages, getMessagesAround,
-    getPresignedUploadUrl, confirmMediaMessage, refreshMediaUrls
+    getPresignedUploadUrl, confirmMediaMessage, refreshMediaUrls,
+    getUserProfile, updateUserProfile, updateUserAvatar
 };
