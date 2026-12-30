@@ -17,19 +17,12 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ALLOWED_AVATAR_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
 const MAX_AVATAR_SIZE = 5 * 1024 * 1024;
 
-const EMPTY_FORM = { username: '', fullName: '', email: '' };
+const EMPTY_FORM = { fullName: '', email: '' };
 
 const validateProfile = (values) => {
     const errors = {};
-    const username = values.username.trim();
     const fullName = values.fullName.trim();
     const email = values.email.trim();
-
-    if (!username) {
-        errors.username = 'Vui lòng nhập username.';
-    } else if (username.length > 50) {
-        errors.username = 'Username tối đa 50 ký tự.';
-    }
 
     if (!fullName) {
         errors.fullName = 'Vui lòng nhập họ và tên.';
@@ -84,7 +77,6 @@ const Profile = () => {
     const formRef = useRef(null);
 
     const isDirty =
-        form.username !== savedForm.username ||
         form.fullName !== savedForm.fullName ||
         form.email !== savedForm.email;
 
@@ -104,7 +96,6 @@ const Profile = () => {
 
             if (res?.ec === 0 && data) {
                 const nextForm = {
-                    username: data.username ?? '',
                     fullName: data.fullName ?? fallbackNameRef.current,
                     email: data.email ?? ''
                 };
@@ -193,7 +184,6 @@ const Profile = () => {
         }
 
         const payload = {
-            username: form.username.trim(),
             fullName: form.fullName.trim(),
             email: form.email.trim()
         };
@@ -206,7 +196,6 @@ const Profile = () => {
             if (res?.ec === 0) {
                 const data = res.dt || {};
                 const nextForm = {
-                    username: data.username ?? payload.username,
                     fullName: data.fullName ?? payload.fullName,
                     email: data.email ?? payload.email
                 };

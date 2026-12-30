@@ -28,7 +28,7 @@ namespace ChatApp.WebApi.Controllers
             }
 
             var updatedUser = await _userService.UpdateUserAsync(userIdFromToken, userDto);
-            return Ok(updatedUser);
+            return Success(updatedUser);
         }
 
         [HttpPut("{userId}/avatar")]
@@ -42,7 +42,7 @@ namespace ChatApp.WebApi.Controllers
             }
 
             var updatedUser = await _userService.UpdateUserAvatarAsync(userIdFromToken, avatarDto);
-            return Ok(updatedUser);
+            return Success(updatedUser);
         }
 
         [HttpGet("{userId}")]
@@ -54,7 +54,7 @@ namespace ChatApp.WebApi.Controllers
             {
                 return NotFound("Người dùng không tồn tại.");
             }
-            return Ok(user);
+            return Success(user);
         }
 
 

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
     FiAlertCircle,
-    FiAtSign,
     FiCheckCircle,
     FiMail,
     FiRefreshCw,
@@ -10,16 +9,6 @@ import {
 import { TbLoaderQuarter } from 'react-icons/tb';
 
 const FIELDS = [
-    {
-        name: 'username',
-        id: 'profile-username',
-        label: 'Username',
-        type: 'text',
-        placeholder: 'Enter your username',
-        autoComplete: 'username',
-        maxLength: 50,
-        icon: FiAtSign
-    },
     {
         name: 'fullName',
         id: 'profile-fullname',
