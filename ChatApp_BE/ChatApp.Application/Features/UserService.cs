@@ -53,7 +53,6 @@ namespace ChatApp.Application.Features
 
             var user = await GetUserOrThrowAsync(userId);
 
-            user.Username = userDto.Username!.Trim();
             user.FullName = userDto.FullName!.Trim();
             user.Email = userDto.Email!.Trim();
 

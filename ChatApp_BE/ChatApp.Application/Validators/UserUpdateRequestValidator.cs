@@ -8,14 +8,6 @@ namespace ChatApp.Application.Validators
     {
         public UserUpdateRequestValidator(IUserRepo userRepo)
         {
-            RuleFor(x => x.Username)
-                .Cascade(CascadeMode.Stop)
-                .NotEmpty().WithMessage("Username không được để trống.")
-                .MaximumLength(50).WithMessage("Username tối đa 50 ký tự.")
-                .MustAsync(async (dto, username, cancellationToken) =>
-                    !await userRepo.ExistsByUsernameAsync(username.Trim(), dto.UserId))
-                .WithMessage("Username đã tồn tại.");
-
             RuleFor(x => x.Email)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty().WithMessage("Email không được để trống.")
