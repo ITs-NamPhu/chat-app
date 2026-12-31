@@ -53,7 +53,8 @@ const MessageSearch = ({
     const searchTimerRef = useRef(null);
     const searchInputRef = useRef(null);
 
-    // Lưu callback mới nhất để effect reset không bị chạy lặp khi props đổi identity.
+    // Lưu callback mới nhất để effect không bị chạy lặp khi props đổi identity.
+    const onSearchMessagesRef = useRef(onSearchMessages);
     const onClearSearchRef = useRef(onClearSearch);
     const onKeywordChangeRef = useRef(onKeywordChange);
 
@@ -66,6 +67,7 @@ const MessageSearch = ({
 
     // Cập nhật ref callback mỗi lần render.
     useEffect(() => {
+        onSearchMessagesRef.current = onSearchMessages;
         onClearSearchRef.current = onClearSearch;
         onKeywordChangeRef.current = onKeywordChange;
     });
@@ -93,19 +95,19 @@ const MessageSearch = ({
             clearTimeout(searchTimerRef.current);
 
         if (keyword.length < 2) {
-            onClearSearch?.();
+            onClearSearchRef.current?.();
             return;
         }
 
         searchTimerRef.current = setTimeout(() => {
-            onSearchMessages?.(keyword, { append: false });
+            onSearchMessagesRef.current?.(keyword, { append: false });
         }, 300);
 
         return () => {
             if (searchTimerRef.current)
                 clearTimeout(searchTimerRef.current);
         };
-    }, [keyword, searchOpen, conversationId, onSearchMessages, onClearSearch]);
+    }, [keyword, searchOpen, conversationId]);
 
     // Hàm đóng panel search và reset dữ liệu liên quan.
     const closeSearch = () => {
@@ -162,15 +164,15 @@ const MessageSearch = ({
 
     // Hàm bật/tắt panel search từ nút icon.
     const handleToggleSearch = () => {
-        setSearchOpen((prev) => {
-            if (prev) {
-                // Khi đóng thì reset query để tránh highlight cũ còn sót.
-                setSearchQuery('');
-                onKeywordChange?.('');
-                onClearSearch?.();
-            }
-            return !prev;
-        });
+        if (searchOpen) {
+            // Khi đóng thì reset query để tránh highlight cũ còn sót.
+            setSearchOpen(false);
+            setSearchQuery('');
+            onKeywordChange?.('');
+            onClearSearch?.();
+            return;
+        }
+        setSearchOpen(true);
     };
 
     // Hàm cập nhật query khi người dùng gõ.
