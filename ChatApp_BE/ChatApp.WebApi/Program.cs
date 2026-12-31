@@ -103,7 +103,11 @@ namespace ChatApp.WebApi
 
             builder.Services.AddAuthorization();
 
-            builder.Services.AddSignalR();
+            builder.Services.AddSignalR()
+                .AddStackExchangeRedis(redisConnectionString, options =>
+                {
+                    options.Configuration.ChannelPrefix = RedisChannel.Literal("ChatApp");
+                });
 
             builder.Services.AddRouting(options =>
             {
